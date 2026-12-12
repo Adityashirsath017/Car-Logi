@@ -64,8 +64,9 @@ function makeFakeBlobClient() {
   assert.strictEqual(trips[1].children, 2);
   assert.strictEqual(trips[1].train_time, '22:30');
   assert.strictEqual(trips[2].adults, 5);
-  assert.ok(trips.every(t => t.driver === '' && t.car === ''),
-    'seed me driver/car invent nahi hona chahiye');
+  assert.ok(trips.every(t => t.driver === '' && t.car === '' &&
+    t.driver_contact === ''),
+    'seed me driver/car/contact invent nahi hona chahiye');
   assert.ok(trips.every(t => t.status === 'not_assigned'));
   /* Har trip apni private blob hai, sahi options ke saath */
   assert.strictEqual(fake.store.size, 4);
@@ -97,12 +98,17 @@ function makeFakeBlobClient() {
   const addResult = await backend.insertMany([{
     guest_name: 'Test Guest', contact: '9000000000', adults: 2, children: 0,
     pickup: 'Resort', drop_location: 'Pune', date: '2026-12-12',
-    time: '18:45', train_time: '', driver: '', car: '',
-    status: 'not_assigned', notes: ''
+    time: '18:45', train_time: '', driver: 'Mahendra',
+    driver_contact: '8369253742', car: 'MH47 BY 8541 Desire',
+    status: 'assigned', notes: ''
   }]);
   assert.strictEqual(addResult.trips.length, 1);
   assert.strictEqual(addResult.duplicateCount, 0);
   const inserted = addResult.trips;
+  assert.strictEqual(inserted[0].driver, 'Mahendra');
+  assert.strictEqual(inserted[0].driver_contact, '8369253742',
+    'driver_contact save hua');
+  assert.strictEqual(inserted[0].car, 'MH47 BY 8541 Desire');
   const newId = inserted[0].id;
   assert.ok(newId && !String(newId).startsWith('seed-'), 'naya unique id');
   assert.ok(fake.store.has('trips/' + newId + '.json'), 'apni blob bani');
@@ -112,8 +118,11 @@ function makeFakeBlobClient() {
   assert.strictEqual(trips[0].time, '18:45');
 
   /* Update merge: driver assign -> status khud Assigned, baaki fields bache */
-  const updated = await backend.update(newId, { driver: 'Ramesh', car: 'Innova' });
+  const updated = await backend.update(newId,
+    { driver: 'Ramesh', driver_contact: '9000000021', car: 'Innova' });
   assert.strictEqual(updated.driver, 'Ramesh');
+  assert.strictEqual(updated.driver_contact, '9000000021',
+    'driver_contact update hua');
   assert.strictEqual(updated.car, 'Innova');
   assert.strictEqual(updated.status, 'assigned', 'driver milte hi assigned');
   assert.strictEqual(updated.guest_name, 'Test Guest', 'merge me baaki fields bache');
@@ -207,8 +216,12 @@ function makeFakeBlobClient() {
   trips = await backend.list();
   assert.strictEqual(trips.find(t => t.id === 'old-1').status, 'assigned',
     'purana status canonical ho gaya');
-  const oldUpdated = await backend.update('old-1', { car: 'Innova' });
+  assert.strictEqual(trips.find(t => t.id === 'old-1').driver_contact, '',
+    'purana record bina driver_contact ke khaali padha jata hai');
+  const oldUpdated = await backend.update('old-1',
+    { car: 'Innova', driver_contact: '8369253742' });
   assert.strictEqual(oldUpdated.status, 'assigned');
+  assert.strictEqual(oldUpdated.driver_contact, '8369253742');
 
   /* Update me number badal kar dusri trip wala number lagana reject hai,
    * aur purana record bilkul nahi badalta. Apna number (+91 format me)

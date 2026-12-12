@@ -27,6 +27,10 @@ function duplicateMessage(duplicates) {
 
 module.exports = async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json');
+  /* Status rang turant badalna chahiye: browser purani cached list
+   * kabhi na dikhaye. driver_contact baaki fields ki tarah db layer
+   * se seedha pass hota hai. */
+  res.setHeader('Cache-Control', 'no-store');
   try {
     if (req.method === 'GET') {
       const date = (req.query && req.query.date) || '';

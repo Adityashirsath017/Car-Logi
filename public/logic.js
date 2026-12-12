@@ -55,6 +55,36 @@
     return s === 'done' || s === 'cancelled';
   }
 
+  /* Dashboard tabs: active trips "Trips" me, Complete wali "Complete"
+   * tab me, Cancelled wali "Cancelled" tab me. Teeno tab selected
+   * date ke hisaab se hain, taaki date navigation hamesha saaf rahe.
+   * Trips time ke hisaab se aage (purani pehle), Complete/Cancelled
+   * nayi pehle. */
+  function tabForStatus(status) {
+    var s = statusKey(status);
+    if (s === 'done') return 'complete';
+    if (s === 'cancelled') return 'cancelled';
+    return 'trips';
+  }
+
+  function tripsForTab(trips, tab, selectedDate) {
+    var wanted = tab === 'complete' || tab === 'cancelled' ? tab : 'trips';
+    var filtered = (trips || []).filter(function (t) {
+      return (!selectedDate || t.date === selectedDate) &&
+        tabForStatus(t.status) === wanted;
+    });
+    var sorted = sortTrips(filtered);
+    return wanted === 'trips' ? sorted : sorted.reverse();
+  }
+
+  function tabCounts(trips, selectedDate) {
+    return {
+      trips: tripsForTab(trips, 'trips', selectedDate).length,
+      complete: tripsForTab(trips, 'complete', selectedDate).length,
+      cancelled: tripsForTab(trips, 'cancelled', selectedDate).length
+    };
+  }
+
   /* Card par aage badhne wala ek-tap button: Gadi nikli -> Pickup ho
    * gaya -> Complete. Done/Cancelled par aage kuch nahi. */
   function nextStatus(status) {
@@ -221,6 +251,18 @@
     return Object.keys(seen).sort();
   }
 
+  /* Driver naam -> uska sabse taaza known contact number, taaki chip
+   * se driver assign karte hi uska number bhi card par aa jaye. */
+  function knownDriverContacts(trips) {
+    var map = {};
+    sortTrips(trips || []).forEach(function (t) {
+      var driver = (t.driver || '').trim();
+      var contact = (t.driver_contact || '').trim();
+      if (driver && contact) map[driver] = contact;
+    });
+    return map;
+  }
+
   /*
    * availability(trips, target, field)
    *   trips: all trips; target: {id?, date, time}; field: 'driver' | 'car'
@@ -270,6 +312,7 @@
   return {
     availability: availability,
     knownValues: knownValues,
+    knownDriverContacts: knownDriverContacts,
     sortTrips: sortTrips,
     BUSY_WINDOW_MINUTES: BUSY_WINDOW_MINUTES,
     URGENT_WINDOW_MINUTES: URGENT_WINDOW_MINUTES,
@@ -277,6 +320,9 @@
     statusKey: statusKey,
     statusLabel: statusLabel,
     isFinished: isFinished,
+    tabForStatus: tabForStatus,
+    tripsForTab: tripsForTab,
+    tabCounts: tabCounts,
     nextStatus: nextStatus,
     statusAfterDriverAssign: statusAfterDriverAssign,
     normalizePhone: normalizePhone,

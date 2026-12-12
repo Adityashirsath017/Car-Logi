@@ -17,9 +17,17 @@ Features:
   nikal gaya ho aur complete na ho) wo card **laal (red)** dikhta hai,
   upar URGENT banner aata hai aur notification permission ho to phone
   par notification bhi jata hai (har trip ke liye ek baar).
-- Date navigation (pichla/agla din, Aaj, date picker), trips time ke hisaab se
-- "Trip add karo" → 2 tab: **Text se add karo** (rough Hindi/Hinglish list
-  paste karo, NLP parser khud trips bana deta hai) aur **Form bharo**
+- Date navigation (pichla/agla din, Aaj, date picker), trips time ke hisaab se.
+  List ke upar **Trips / Complete / Cancelled tab** hain, count badge ke
+  saath (selected date ke hisaab se). Complete karte hi trip Complete
+  tab me chali jati hai; galti ho to waha se "Wapas Trips me lao" hai.
+- "Trip add karo" → 2 tab: **Text se add karo** aur **Form bharo**.
+  Text parser simple boli bhi samajhta hai ("Rakesh jain ko Panvel
+  station se 12.15 pm pickup karna hai, number ..., driver Mahendra ...,
+  car MH47 BY 8541 Desire") aur label wala format bhi ("Guest no - ...",
+  "MAHENDRA - 8369253742", "Car no. :- ..."). Ek trip ho to form bhara
+  hua khulta hai, check karke khud Save karna hota hai. Kai guest hon
+  to preview list dikhti hai, "Sab save karo" dabane par hi save hota hai.
 - **Duplicate copy save nahi hoti:** duplicate sirf phone number se
   decide hota hai. Jo number kisi non-cancelled trip par pehle se hai,
   wo dobara save nahi hoga — date/time/route chahe alag ho. Alag guest
@@ -32,7 +40,9 @@ Features:
   tap karke assign ho jata hai, assign kabhi roka nahi jata.
 - Status rang ke saath: Not assigned (amber) / Assigned (neela) /
   **Gadi nikli** (sky) / **Pickup ho gaya** (baingani) / Complete
-  (hara) / Cancelled (grey). Card par ek-tap aage badhne ka button hai.
+  (hara) / Cancelled (grey). Card par ek-tap aage badhne ka button hai,
+  tap karte hi rang turant badalta hai. Driver naam, driver contact
+  number (tap-to-call) aur car number card par saaf dikhte hain.
 - Pehli baar khaali storage par 4 purani trips seed ho jati hain
   (Magraj ji, Pushpak ji, Gaurav + 4, Shripal). Seed sirf tab hota hai jab
   ek bhi trip record na ho — existing data kabhi overwrite/delete nahi hota.

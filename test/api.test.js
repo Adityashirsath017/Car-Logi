@@ -16,7 +16,8 @@ async function req(method, body, qs = '') {
     headers: { 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined
   });
-  return { status: res.status, data: await res.json().catch(() => ({})) };
+  return { status: res.status, headers: res.headers,
+           data: await res.json().catch(() => ({})) };
 }
 
 (async () => {
@@ -30,6 +31,8 @@ async function req(method, body, qs = '') {
     // Seed: khaali store par 4 trips, time order me
     let r = await req('GET', null, '?date=2026-12-12');
     assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.headers.get('cache-control'), 'no-store',
+      'status rang atke nahi, list cache nahi honi chahiye');
     assert.strictEqual(r.data.trips.length, 3, '12 Dec par 3 seed trips');
     assert.deepStrictEqual(r.data.trips.map(t => t.time), ['20:30', '21:00', '22:30']);
     r = await req('GET');
@@ -38,16 +41,23 @@ async function req(method, body, qs = '') {
     // Add
     r = await req('POST', { trip: { guest_name: 'Test Guest', contact: '9000000000',
       adults: 2, children: 0, pickup: 'Resort', drop_location: 'Pune',
-      date: '2026-12-12', time: '18:45', train_time: '', driver: '', car: '',
-      status: 'not_assigned', notes: '' } });
+      date: '2026-12-12', time: '18:45', train_time: '', driver: 'Mahendra',
+      driver_contact: '8369253742', car: 'MH47 BY 8541 Desire',
+      status: 'assigned', notes: '' } });
     assert.strictEqual(r.status, 201);
+    assert.strictEqual(r.data.trips[0].driver, 'Mahendra');
+    assert.strictEqual(r.data.trips[0].driver_contact, '8369253742',
+      'API se driver_contact save hua');
+    assert.strictEqual(r.data.trips[0].car, 'MH47 BY 8541 Desire');
     const newId = r.data.trips[0].id;
 
-    // Assign driver -> status khud Assigned
-    r = await req('PUT', { id: newId, driver: 'Ramesh', car: 'Innova' });
+    // Assign driver -> status khud Assigned, driver_contact bhi update
+    r = await req('PUT', { id: newId, driver: 'Ramesh',
+      driver_contact: '9000000021', car: 'Innova' });
     assert.strictEqual(r.status, 200);
     assert.strictEqual(r.data.trip.status, 'assigned');
     assert.strictEqual(r.data.trip.driver, 'Ramesh');
+    assert.strictEqual(r.data.trip.driver_contact, '9000000021');
 
     // Status progression: assigned -> en_route -> picked_up -> done.
     // Beech me driver assign karne se status peeche nahi jata.

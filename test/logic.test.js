@@ -182,4 +182,46 @@ assert.deepStrictEqual(
   L.urgentTrips(withOverdue, now).map(t => t.guest_name), ['Late Guest', 'Magraj ji']);
 assert.strictEqual(L.nextTrip([], now), null);
 
-console.log('logic.test.js PASS — availability, sorting, status, dedupe, urgency, next trip sahi hai');
+
+/* ---------- Tabs: Trips / Complete / Cancelled ---------- */
+assert.strictEqual(L.tabForStatus('not_assigned'), 'trips');
+assert.strictEqual(L.tabForStatus('assigned'), 'trips');
+assert.strictEqual(L.tabForStatus('en_route'), 'trips');
+assert.strictEqual(L.tabForStatus('picked_up'), 'trips');
+assert.strictEqual(L.tabForStatus('done'), 'complete');
+assert.strictEqual(L.tabForStatus('Complete'), 'complete');
+assert.strictEqual(L.tabForStatus('cancelled'), 'cancelled');
+const tabBoard = [
+  { id: 1, guest_name: 'Pending', date: '2026-12-12', time: '21:00', status: 'assigned' },
+  { id: 2, guest_name: 'Done Late', date: '2026-12-12', time: '20:30', status: 'done' },
+  { id: 3, guest_name: 'Done Early', date: '2026-12-12', time: '12:15', status: 'done' },
+  { id: 4, guest_name: 'Cancel Wala', date: '2026-12-12', time: '22:30', status: 'cancelled' },
+  { id: 5, guest_name: 'Kal Pending', date: '2026-12-13', time: '09:00', status: 'not_assigned' },
+  { id: 6, guest_name: 'Kal Done', date: '2026-12-13', time: '10:00', status: 'done' }
+];
+assert.deepStrictEqual(
+  L.tripsForTab(tabBoard, 'trips', '2026-12-12').map(t => t.guest_name),
+  ['Pending'], 'Trips tab me sirf active, selected date');
+assert.deepStrictEqual(
+  L.tripsForTab(tabBoard, 'complete', '2026-12-12').map(t => t.guest_name),
+  ['Done Late', 'Done Early'], 'Complete tab nayi pehle, selected date');
+assert.deepStrictEqual(
+  L.tripsForTab(tabBoard, 'cancelled', '2026-12-12').map(t => t.guest_name),
+  ['Cancel Wala']);
+assert.deepStrictEqual(L.tabCounts(tabBoard, '2026-12-12'),
+  { trips: 1, complete: 2, cancelled: 1 });
+assert.deepStrictEqual(L.tabCounts(tabBoard, '2026-12-13'),
+  { trips: 1, complete: 1, cancelled: 0 });
+/* Urgent sirf active trips par hai, complete/cancelled par nahi */
+assert.deepStrictEqual(
+  L.urgentTrips(tabBoard, new Date('2026-12-12T20:20:00'))
+    .map(t => t.guest_name),
+  [], 'done/cancelled urgent nahi, pending abhi 40 min door hai');
+
+/* Driver ka known contact (chip assign ke liye) */
+assert.deepStrictEqual(L.knownDriverContacts([
+  { driver: 'Mahendra', driver_contact: '8369253742', date: '2026-12-12', time: '12:15' },
+  { driver: 'Ramesh', driver_contact: '', date: '2026-12-12', time: '20:30' }
+]), { Mahendra: '8369253742' });
+
+console.log('logic.test.js PASS — availability, sorting, status, tabs, dedupe, urgency, next trip sahi hai');
