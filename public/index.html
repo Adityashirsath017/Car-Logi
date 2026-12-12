@@ -50,6 +50,10 @@
   .listtabs button.active[data-list-tab="complete"] { background:#16a34a; border-color:#16a34a; color:#fff; }
   .listtabs button.active[data-list-tab="cancelled"] { background:#64748b; border-color:#64748b; color:#fff; }
   .listtabs button.active .count { background:rgba(255,255,255,.28); color:#fff; }
+  .exportrow { margin:0 0 12px; }
+  .exportrow button { width:100%; padding:13px 10px; border-radius:12px;
+    border:2px solid #14532d; background:#14532d; color:#fff;
+    font-size:16px; font-weight:800; cursor:pointer; }
   .assignrow { margin-top:6px; font-size:16px; background:rgba(255,255,255,.65);
     border:1px solid rgba(100,116,139,.25); border-radius:10px; padding:8px 10px; }
   .previewcard { border:1px solid #cbd5e1; border-radius:12px; padding:11px 12px;
@@ -189,6 +193,9 @@
     <button data-list-tab="complete">Complete<span class="count" id="countComplete">0</span></button>
     <button data-list-tab="cancelled">Cancelled<span class="count" id="countCancelled">0</span></button>
   </div>
+  <div class="exportrow">
+    <button id="exportPdfBtn">📄 Upcoming bookings PDF</button>
+  </div>
   <div class="datenav">
     <span class="datelabel" id="dateLabel"></span>
     <button id="prevDay" aria-label="Pichla din">◀</button>
@@ -285,6 +292,7 @@
 
 <script src="parser.js"></script>
 <script src="logic.js"></script>
+<script src="pdf.js"></script>
 <script>
 'use strict';
 var allTrips = [];
@@ -1192,6 +1200,48 @@ $('refreshBtn').onclick = async function () {
       'Dobara try karo', function () { $('refreshBtn').click(); });
   } finally {
     setBtnBusy(btn, false);
+  }
+};
+
+/* ---------- Upcoming bookings PDF export ----------
+ * allTrips me saari dates ki trips pehle se load hain, isliye export
+ * ke liye alag fetch nahi lagta (page load bhi slow nahi hota). Sirf
+ * list bilkul khaali ho (pehli load abhi baki/fail) tab fetch karte
+ * hain. PDF phone par hi banta hai, koi bahari library nahi. */
+var exportingPdf = false;
+$('exportPdfBtn').onclick = async function () {
+  var btn = $('exportPdfBtn');
+  if (exportingPdf || btn.disabled) return;
+  exportingPdf = true;
+  setBtnBusy(btn, true, 'PDF ban raha hai…');
+  beginProgress();
+  try {
+    var trips = allTrips.filter(function (t) { return !t._saving; });
+    if (!trips.length) {
+      var data = await api('GET');
+      trips = data.trips || [];
+      allTrips = TripLogic.sortTrips(trips.slice());
+      render(true);
+    }
+    var now = new Date();
+    var bytes = TripPdf.buildUpcomingPdf(trips, now);
+    var blob = new Blob([bytes], { type: 'application/pdf' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = TripPdf.pdfFilename(now);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    toast('PDF download ho gaya ✓');
+  } catch (err) {
+    toast('PDF nahi bana, network check karke dobara try karo.', 'error',
+      'Dobara try karo', function () { $('exportPdfBtn').click(); });
+  } finally {
+    endProgress();
+    setBtnBusy(btn, false);
+    exportingPdf = false;
   }
 };
 

@@ -85,13 +85,32 @@ Backend is order me chuna jata hai (`lib/db.js`):
   load par skeleton. Silent auto-refresh (30s) bar nahi dikhata aur
   save ke beech skip ho jata hai.
 
+## Upcoming bookings PDF
+
+- List ke upar **"📄 Upcoming bookings PDF"** button hai. Dabate hi
+  `guest-bookings-YYYY-MM-DD.pdf` download hota hai: saari dates ki
+  bachi hui active bookings (Assign nahi / Assigned / Gadi nikli /
+  Pickup ho gaya), date ke hisaab se group, time ke hisaab se sorted.
+  Done/Cancelled aur purani date wali nahi aati; aaj ki trip ka time
+  nikal gaya ho par complete na hui ho to "(time ho gaya)" mark ke
+  saath aati hai.
+- Har booking saaf labelled block me hai: naam (bada), Mobile,
+  Date/Time, Pickup, Drop, Pax, Train, Driver, Driver Mobile, Car,
+  Status. Khaali field par "-" ya "assign nahi" dikhta hai.
+- Har block ke neeche print par haath se likhne ke liye **Car No** aur
+  **Driver Name / Driver Mobile** ki khaali lines hain; system me
+  assign hai to value pehle se print hoti hai.
+- PDF phone par hi banta hai (`public/pdf.js`, koi CDN/library nahi),
+  isliye page load slow nahi hota aur export ke liye alag fetch bhi
+  nahi lagta (saari trips pehle se load hoti hain).
+
 ## Local chalana (testing)
 
 ```bash
 cd guest-car-logistics-web
 npm install
 npm start          # http://localhost:3000
-npm test           # parser + availability + blob + API tests
+npm test           # parser + logic + PDF + blob + API tests
 ```
 
 Local par `BLOB_READ_WRITE_TOKEN` aur `DATABASE_URL` dono na hon to data
@@ -105,6 +124,7 @@ lib/db.js           Vercel Blob (BLOB_READ_WRITE_TOKEN) / Postgres (DATABASE_URL
 public/index.html   Mobile-first Hinglish UI
 public/parser.js    Rough Hindi/Hinglish list parser (browser + Node)
 public/logic.js     Driver/car free-busy logic (2-ghante window)
+public/pdf.js       Upcoming bookings PDF export (browser + Node, koi library nahi)
 server.js           Local dev server (Vercel par zaroorat nahi)
 test/               Parser, logic aur API tests
 ```
