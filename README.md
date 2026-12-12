@@ -20,10 +20,13 @@ Features:
 - Date navigation (pichla/agla din, Aaj, date picker), trips time ke hisaab se
 - "Trip add karo" → 2 tab: **Text se add karo** (rough Hindi/Hinglish list
   paste karo, NLP parser khud trips bana deta hai) aur **Form bharo**
-- **Duplicate copy save nahi hoti:** same phone number + same date +
-  same time wali trip dobara add karne par skip report hoti hai.
-  Alag guest (alag number) same time/train/route, hatta ki same car
-  me bhi hamesha chalega. Same number par dusra time/date alag trip hai.
+- **Duplicate copy save nahi hoti:** duplicate sirf phone number se
+  decide hota hai. Jo number kisi non-cancelled trip par pehle se hai,
+  wo dobara save nahi hoga — date/time/route chahe alag ho. Alag guest
+  (alag number) same date/time/train/route, hatta ki same car me bhi
+  hamesha chalega. Edit me number badal kar dusri trip wala number
+  lagaya to update reject ho jata hai; apna number rakhna chalta hai.
+  Number sirf cancelled trip par ho to dobara booking ho sakti hai.
 - Driver/car availability chips: free, **shared** (usi time par ek aur
   guest hai, ek car me 2-3 guest chal sakte hain) aur busy — teeno par
   tap karke assign ho jata hai, assign kabhi roka nahi jata.

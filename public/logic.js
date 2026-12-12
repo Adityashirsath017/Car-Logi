@@ -74,14 +74,13 @@
   }
 
   /* ---------------- Duplicate detection ----------------
-   * Unique pehchan phone number hai. Duplicate matlab sirf itna: same
-   * normalized phone + same date + same time (usi guest ki wahi trip
-   * dobara). Naam/route ki chhoti typing galti se farak nahi padta.
-   * Alag guest (alag number) same time, same train, same route, hatta
-   * ki same car me bhi hamesha chalega. Same number par dusri date ya
-   * dusra time (subah pickup, shaam drop) alag trip hai.
+   * Unique pehchan SIRF phone number hai. Same normalized phone number
+   * pehle se kisi non-cancelled trip par hai to nayi entry duplicate hai,
+   * chahe date, time, naam, route, train ya car kuch bhi ho.
+   * Alag guest (alag number) same date/time/train/route, hatta ki same
+   * car me bhi hamesha chalega.
    * Cancelled trip duplicate nahi maani jati, taaki cancel ke baad wahi
-   * booking dobara add ho sake. Phone khaali ho to duplicate check nahi
+   * number dobara book ho sake. Phone khaali ho to duplicate check nahi
    * hota (pehchan hi nahi hai). */
   function normalizePhone(contact) {
     var digits = String(contact == null ? '' : contact).replace(/\D/g, '');
@@ -105,28 +104,42 @@
 
   function duplicateKey(trip) {
     if (!trip) return '';
-    var phone = normalizePhone(trip.contact);
-    if (!phone) return '';
-    return [
-      phone,
-      String(trip.date || '').trim(),
-      normalizeTime(trip.time)
-    ].join('|');
+    return normalizePhone(trip.contact);
   }
 
-  function isDuplicateTrip(a, b) {
-    if (!a || !b) return false;
-    if (statusKey(a.status) === 'cancelled' || statusKey(b.status) === 'cancelled') {
-      return false;
+  /* existingTrip ke against incomingTrip duplicate hai ya nahi.
+   * Sirf phone number dekha jata hai. Existing trip cancelled ho to
+   * re-booking allowed hai; existing non-cancelled ho to incoming ka
+   * status/date/time/route kuch bhi ho, duplicate hai. */
+  function isDuplicateTrip(existingTrip, incomingTrip) {
+    if (!existingTrip || !incomingTrip) return false;
+    if (statusKey(existingTrip.status) === 'cancelled') return false;
+    var key = duplicateKey(existingTrip);
+    return Boolean(key) && key === duplicateKey(incomingTrip);
+  }
+
+  /* Kisi dusri non-cancelled trip par ye number pehle se hai to wo trip
+   * return karo. Update ke time apni khud ki trip excludeId se chhodi
+   * jati hai, taaki apna number rakhna hamesha chale. */
+  function findPhoneConflict(existingTrips, contact, excludeId) {
+    var phone = normalizePhone(contact);
+    if (!phone) return null;
+    var trips = existingTrips || [];
+    for (var i = 0; i < trips.length; i++) {
+      var trip = trips[i];
+      if (excludeId != null && trip.id != null &&
+          String(trip.id) === String(excludeId)) continue;
+      if (statusKey(trip.status) === 'cancelled') continue;
+      if (duplicateKey(trip) === phone) return trip;
     }
-    var ka = duplicateKey(a);
-    return Boolean(ka) && ka === duplicateKey(b);
+    return null;
   }
 
   /* incoming trips ko existing ke against baanto: { fresh, duplicates }.
-   * Ek hi batch ke andar ki duplicate copies bhi pakdi jati hain
-   * (pehli fresh, baaki duplicate). duplicates me har entry
-   * { trip, existingId } hai. */
+   * Ek hi batch ke andar same number ki baaki copies bhi duplicate hain
+   * (pehli fresh, baaki duplicate), chahe unki date/time alag ho.
+   * Batch ki cancelled entry number ko block nahi karti. duplicates me
+   * har entry { trip, existingId, existingName } hai. */
   function partitionDuplicates(existingTrips, incomingTrips) {
     var pool = (existingTrips || []).filter(function (t) {
       return statusKey(t.status) !== 'cancelled';
@@ -134,18 +147,16 @@
     var fresh = [];
     var duplicates = [];
     (incomingTrips || []).forEach(function (trip) {
-      var match = null;
-      var key = duplicateKey(trip);
-      if (key) {
-        for (var i = 0; i < pool.length; i++) {
-          if (duplicateKey(pool[i]) === key) { match = pool[i]; break; }
-        }
-      }
+      var match = findPhoneConflict(pool, trip && trip.contact, null);
       if (match) {
-        duplicates.push({ trip: trip, existingId: match.id != null ? match.id : null });
+        duplicates.push({
+          trip: trip,
+          existingId: match.id != null ? match.id : null,
+          existingName: match.guest_name || ''
+        });
       } else {
         fresh.push(trip);
-        pool.push(trip);
+        if (statusKey(trip && trip.status) !== 'cancelled') pool.push(trip);
       }
     });
     return { fresh: fresh, duplicates: duplicates };
@@ -273,6 +284,7 @@
     normalizeTime: normalizeTime,
     duplicateKey: duplicateKey,
     isDuplicateTrip: isDuplicateTrip,
+    findPhoneConflict: findPhoneConflict,
     partitionDuplicates: partitionDuplicates,
     tripDateTime: tripDateTime,
     urgency: urgency,

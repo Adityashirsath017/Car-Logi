@@ -71,25 +71,32 @@ async function req(method, body, qs = '') {
     assert.strictEqual(r.status, 200, 'sab duplicate par 200');
     assert.strictEqual(r.data.trips.length, 0);
     assert.strictEqual(r.data.duplicateCount, 1);
-    assert.ok(r.data.message.includes('duplicate save nahi kiya'));
+    assert.ok(r.data.message.includes(
+      'Ye number pehle se save hai (Magraj ji), duplicate save nahi kiya'));
     r = await req('GET');
     assert.strictEqual(r.data.trips.length, 5, 'duplicate se count nahi badha');
 
-    // Bulk: ek duplicate + ek nayi (same number, dusra time = return trip)
+    // Bulk: same number ki do copies (dusri date/time wali bhi) duplicate,
+    // sirf naya number save hoga
     r = await req('POST', { trips: [
       { guest_name: 'Magraj ji', contact: '919974963365', adults: 1, children: 0,
         pickup: 'Resort', drop_location: 'Panvel', date: '2026-12-12',
         time: '20:30', train_time: '', driver: '', car: '',
         status: 'not_assigned', notes: '' },
       { guest_name: 'Magraj ji', contact: '9974963365', adults: 1, children: 0,
-        pickup: 'Panvel', drop_location: 'Resort', date: '2026-12-12',
+        pickup: 'Panvel', drop_location: 'Resort', date: '2026-12-13',
+        time: '23:30', train_time: '', driver: '', car: '',
+        status: 'not_assigned', notes: '' },
+      { guest_name: 'Naya Guest', contact: '9000000007', adults: 1, children: 0,
+        pickup: 'Resort', drop_location: 'Pune', date: '2026-12-13',
         time: '23:30', train_time: '', driver: '', car: '',
         status: 'not_assigned', notes: '' }
     ] });
     assert.strictEqual(r.status, 201);
-    assert.strictEqual(r.data.trips.length, 1, 'sirf nayi save hui');
-    assert.strictEqual(r.data.trips[0].time, '23:30');
-    assert.strictEqual(r.data.duplicateCount, 1);
+    assert.strictEqual(r.data.trips.length, 1, 'sirf naya number save hua');
+    assert.strictEqual(r.data.trips[0].guest_name, 'Naya Guest');
+    assert.strictEqual(r.data.duplicateCount, 2,
+      'same number alag date/time par bhi duplicate');
 
     // Alag guest, same time/train/route/car: dono save hote hain
     r = await req('POST', { trips: [1, 2].map(i => ({
@@ -102,11 +109,42 @@ async function req(method, body, qs = '') {
     assert.strictEqual(r.data.trips.length, 2, 'dono shared guest save hue');
     assert.strictEqual(r.data.duplicateCount, 0);
 
+    // Update me dusri trip wala number lagana 409 se reject, kuch save nahi.
+    // Apna number +91 format me rakhna chalta hai.
+    r = await req('PUT', { id: newId, contact: '+91 99749 63365' });
+    assert.strictEqual(r.status, 409, 'dusra number update par reject');
+    assert.ok(r.data.error.includes(
+      'Ye number pehle se save hai (Magraj ji), duplicate save nahi kiya'));
+    r = await req('GET');
+    assert.strictEqual(
+      r.data.trips.find(t => String(t.id) === String(newId)).contact,
+      '9000000000', 'reject hue update se number nahi badla');
+    r = await req('PUT', { id: newId, contact: '+91 90000 00000' });
+    assert.strictEqual(r.status, 200, 'apna number rakhna chalta hai');
+    assert.strictEqual(r.data.trip.contact, '+91 90000 00000');
+
+    // Cancelled-only number dobara book ho sakta hai
+    r = await req('POST', { trip: { guest_name: 'Cancel Guest',
+      contact: '9300000001', adults: 1, children: 0, pickup: 'Resort',
+      drop_location: 'Pune', date: '2026-12-16', time: '09:00',
+      train_time: '', driver: '', car: '', status: 'cancelled', notes: '' } });
+    assert.strictEqual(r.status, 201);
+    const cancelledId = r.data.trips[0].id;
+    r = await req('POST', { trip: { guest_name: 'Cancel Guest',
+      contact: '+91 93000 00001', adults: 1, children: 0, pickup: 'Resort',
+      drop_location: 'Pune', date: '2026-12-17', time: '11:00',
+      train_time: '', driver: '', car: '', status: 'not_assigned', notes: '' } });
+    assert.strictEqual(r.status, 201, 'cancelled-only number re-book hua');
+    assert.strictEqual(r.data.duplicateCount, 0);
+    // Purani cancelled ko active karna ab duplicate hoga
+    r = await req('PUT', { id: cancelledId, status: 'not_assigned' });
+    assert.strictEqual(r.status, 409);
+
     // DELETE allowed nahi hai, record bacha rehta hai
     r = await req('DELETE', { id: newId });
     assert.strictEqual(r.status, 405, 'DELETE par 405 aana chahiye');
     r = await req('GET');
-    assert.strictEqual(r.data.trips.length, 8, 'delete ke baad bhi record hai');
+    assert.strictEqual(r.data.trips.length, 10, 'delete ke baad bhi record hai');
 
     console.log('api.test.js PASS — list/add/dedupe/status/update sahi, DELETE band hai');
   } finally {

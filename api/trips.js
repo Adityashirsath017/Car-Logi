@@ -2,20 +2,28 @@
  * /api/trips
  *   GET    ?date=YYYY-MM-DD   list trips (all trips when date is omitted)
  *   POST   { trip } or { trips: [...] }   add one or many trips.
- *          Duplicate trips (same normalized phone + date + time)
- *          save nahi hoti; response me duplicates aur
- *          duplicateCount report hota hai. Bulk add me baaki fresh
- *          trips save ho jati hain. Sab duplicate hon to 200, kuch
- *          save hua ho to 201.
- *   PUT/PATCH { id, ...fields }           update one trip
+ *          Duplicate sirf normalized phone number se decide hota hai:
+ *          wahi number kisi non-cancelled trip par pehle se ho to nayi
+ *          entry save nahi hoti, chahe date/time kuch bhi ho. Response
+ *          me duplicates aur duplicateCount report hota hai. Bulk add
+ *          me baaki fresh trips save ho jati hain. Sab duplicate hon
+ *          to 200, kuch save hua ho to 201.
+ *   PUT/PATCH { id, ...fields }           update one trip. Contact
+ *          badal kar kisi dusri non-cancelled trip wala number lagaya
+ *          to 409 ke saath reject, kuch save nahi hota.
  * There is intentionally NO delete handler: records are permanent.
  * Wrong trips are marked Cancelled and stay in history.
  */
 'use strict';
 const db = require('../lib/db');
 
-const DUPLICATE_MESSAGE =
-  'Ye trip pehle se save hai (same number, date, time), duplicate save nahi kiya.';
+function duplicateMessage(duplicates) {
+  const names = [...new Set((duplicates || [])
+    .map(d => d.existingName).filter(Boolean))];
+  return 'Ye number pehle se save hai' +
+    (names.length ? ' (' + names.join(', ') + ')' : '') +
+    ', duplicate save nahi kiya.';
+}
 
 module.exports = async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json');
@@ -41,7 +49,9 @@ module.exports = async function handler(req, res) {
         duplicates: result.duplicates,
         duplicateCount: result.duplicateCount
       };
-      if (result.duplicateCount > 0) payload.message = DUPLICATE_MESSAGE;
+      if (result.duplicateCount > 0) {
+        payload.message = duplicateMessage(result.duplicates);
+      }
       return res.status(result.trips.length ? 201 : 200).json(payload);
     }
 
@@ -60,6 +70,14 @@ module.exports = async function handler(req, res) {
     res.setHeader('Allow', 'GET, POST, PUT, PATCH');
     return res.status(405).json({ error: 'Method not allowed. Records delete nahi hote.' });
   } catch (err) {
+    if (err && err.code === 'DUPLICATE_PHONE') {
+      return res.status(err.statusCode || 409).json({
+        error: err.message,
+        duplicate: true,
+        existingId: err.existingId,
+        existingName: err.existingName
+      });
+    }
     console.error(err);
     return res.status(500).json({ error: 'Server error. Dobara try karo.' });
   }

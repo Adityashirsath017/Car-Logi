@@ -80,18 +80,20 @@ assert.strictEqual(L.normalizePhone('+91-90362-55910'), '9036255910');
 const seed = { id: 'seed-1', guest_name: 'Magraj ji', contact: '9974963365',
   pickup: 'Resort', drop_location: 'Panvel', date: '2026-12-12',
   time: '20:30', status: 'not_assigned' };
-/* Same number (+91/spaces) + same date + same time = duplicate,
- * chahe naam/route thoda alag likha ho */
+/* Duplicate SIRF phone number se hai: same number (+91/spaces) ho to
+ * date/time/naam/route kuch bhi ho, duplicate hai */
 assert.ok(L.isDuplicateTrip(seed, { guest_name: 'Magraj Bhai',
   contact: '+91 99749 63365', pickup: 'Resort gate',
   drop_location: 'Panvel station', date: '2026-12-12', time: '20:30' }));
 assert.ok(L.isDuplicateTrip(seed, { contact: '919974963365',
   pickup: 'Panvel', drop_location: 'Resort', date: '2026-12-12', time: '20:30' }));
-/* Same number, dusra time ya dusri date = alag trip (return trip) */
-assert.ok(!L.isDuplicateTrip(seed, { contact: '9974963365',
+/* Same number, dusra time ya dusri date bhi duplicate hai */
+assert.ok(L.isDuplicateTrip(seed, { contact: '9974963365',
   pickup: 'Resort', drop_location: 'Panvel', date: '2026-12-12', time: '22:30' }));
-assert.ok(!L.isDuplicateTrip(seed, { contact: '9974963365',
+assert.ok(L.isDuplicateTrip(seed, { contact: '9974963365',
   pickup: 'Resort', drop_location: 'Panvel', date: '2026-12-13', time: '20:30' }));
+assert.strictEqual(L.duplicateKey(seed), '9974963365',
+  'duplicate key sirf normalized phone number hai');
 /* Alag guest (alag number) same time/train/route/car = duplicate nahi */
 assert.ok(!L.isDuplicateTrip(seed, { guest_name: 'Dusra Guest',
   contact: '9886157221', pickup: 'Resort', drop_location: 'Panvel',
@@ -109,11 +111,13 @@ const part = L.partitionDuplicates([seed], [
   { guest_name: 'Naya Guest', contact: '9000000001', pickup: 'Resort',
     drop_location: 'Pune', date: '2026-12-12', time: '19:00' },
   { guest_name: 'Naya Guest', contact: '+91 90000 00001', pickup: 'Resort',
-    drop_location: 'Pune', date: '2026-12-12', time: '19:00' }
+    drop_location: 'Pune', date: '2026-12-13', time: '09:00' }
 ]);
 assert.strictEqual(part.fresh.length, 1, 'sirf nayi trip fresh');
-assert.strictEqual(part.duplicates.length, 2, 'seed copy + batch copy duplicate');
+assert.strictEqual(part.duplicates.length, 2,
+  'seed copy + batch me same number (alag date/time) duplicate');
 assert.strictEqual(part.duplicates[0].existingId, 'seed-1');
+assert.strictEqual(part.duplicates[0].existingName, 'Magraj ji');
 /* Bulk me 3 alag guest, same time/train/route/car: teeno save honge */
 const sharedBulk = L.partitionDuplicates([], [1, 2, 3].map(i => ({
   guest_name: 'Guest ' + i, contact: '900000000' + i, pickup: 'Resort',
@@ -122,10 +126,31 @@ const sharedBulk = L.partitionDuplicates([], [1, 2, 3].map(i => ({
 })));
 assert.strictEqual(sharedBulk.fresh.length, 3, 'teeno alag guest fresh');
 assert.strictEqual(sharedBulk.duplicates.length, 0);
-/* Cancelled status ke saath bheji gayi copy bhi duplicate hai */
+/* Cancelled status ke saath bheji gayi copy bhi duplicate hai,
+ * kyunki existing trip non-cancelled hai */
 assert.strictEqual(
   L.partitionDuplicates([seed], [{ ...seed, id: undefined, status: 'cancelled' }])
     .duplicates.length, 1);
+/* Number sirf cancelled trip par ho to dobara booking fresh hai */
+const rebook = L.partitionDuplicates([{ ...seed, status: 'cancelled' }],
+  [{ ...seed, id: undefined, date: '2026-12-14', time: '10:00' }]);
+assert.strictEqual(rebook.fresh.length, 1, 'cancelled-only number re-book hoga');
+assert.strictEqual(rebook.duplicates.length, 0);
+/* Update conflict helper: dusri trip wala number conflict, apna number
+ * (excludeId) aur cancelled trip wala number conflict nahi */
+const other = { id: 'other-1', guest_name: 'Dusra Guest',
+  contact: '+91 90000 00009', status: 'assigned' };
+assert.strictEqual(
+  L.findPhoneConflict([seed, other], '9000000009', 'seed-1').id, 'other-1');
+assert.strictEqual(
+  L.findPhoneConflict([seed, other], '+91 99749 63365', 'seed-1'), null,
+  'apna number rakhna conflict nahi');
+assert.strictEqual(
+  L.findPhoneConflict([{ ...other, status: 'cancelled' }],
+    '9000000009', 'seed-1'), null,
+  'cancelled trip wala number conflict nahi');
+assert.strictEqual(L.findPhoneConflict([seed], '', 'other-1'), null,
+  'khaali number par conflict nahi');
 
 /* ---------- Urgency window ---------- */
 const now = new Date('2026-12-12T20:15:00');

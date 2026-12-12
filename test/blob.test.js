@@ -139,8 +139,9 @@ function makeFakeBlobClient() {
   trips = await backend.list();
   assert.strictEqual(trips.find(t => t.id === newId).status, 'done');
 
-  /* Duplicate: seed trip ki exact copy (+91 wala number) save nahi hoti.
-   * Bulk me ek duplicate + ek nayi: sirf nayi save, duplicate report. */
+  /* Duplicate SIRF phone number se hai. Bulk me seed number ki do
+   * copies (ek same date/time, ek dusri date/time) aur ek naya number:
+   * sirf naya number save, dono copies duplicate report. */
   const sizeBefore = fake.store.size;
   const bulk = await backend.insertMany([
     { guest_name: 'Magraj ji', contact: '+91 99749 63365', adults: 1, children: 0,
@@ -150,13 +151,19 @@ function makeFakeBlobClient() {
     { guest_name: 'Return Guest', contact: '9974963365', adults: 1, children: 0,
       pickup: 'Panvel', drop_location: 'Resort', date: '2026-12-13',
       time: '08:00', train_time: '', driver: '', car: '',
+      status: 'not_assigned', notes: '' },
+    { guest_name: 'Naya Guest', contact: '9000000007', adults: 1, children: 0,
+      pickup: 'Resort', drop_location: 'Pune', date: '2026-12-13',
+      time: '08:00', train_time: '', driver: '', car: '',
       status: 'not_assigned', notes: '' }
   ]);
-  assert.strictEqual(bulk.trips.length, 1, 'sirf nayi trip save hui');
-  assert.strictEqual(bulk.trips[0].guest_name, 'Return Guest',
-    'same number dusri date/route = alag trip, save hoti hai');
-  assert.strictEqual(bulk.duplicateCount, 1, 'ek duplicate report hua');
+  assert.strictEqual(bulk.trips.length, 1, 'sirf naya number save hua');
+  assert.strictEqual(bulk.trips[0].guest_name, 'Naya Guest');
+  assert.strictEqual(bulk.duplicateCount, 2,
+    'same number ki dono copies duplicate, date/time alag ho tab bhi');
   assert.strictEqual(bulk.duplicates[0].existingId, 'seed-1');
+  assert.strictEqual(bulk.duplicates[0].existingName, 'Magraj ji');
+  assert.strictEqual(bulk.duplicates[1].existingId, 'seed-1');
   assert.strictEqual(fake.store.size, sizeBefore + 1, 'duplicate ki blob nahi bani');
 
   /* 3 alag guest, same time/train/route, ek hi car/driver: teeno save */
@@ -171,11 +178,11 @@ function makeFakeBlobClient() {
   assert.strictEqual(fake.store.size, sizeBefore + 4);
 
   /* Sirf duplicate bhejo to kuch save nahi, phir bhi error nahi
-   * (naam/route alag likha ho tab bhi same number+date+time duplicate) */
+   * (naam/route/date/time alag likha ho tab bhi same number duplicate) */
   const onlyDup = await backend.insertMany([
     { guest_name: 'Magraj Bhai', contact: '919974963365', adults: 1, children: 0,
-      pickup: 'Resort gate', drop_location: 'Panvel station', date: '2026-12-12',
-      time: '20:30', train_time: '', driver: '', car: '',
+      pickup: 'Resort gate', drop_location: 'Panvel station', date: '2026-12-15',
+      time: '07:00', train_time: '', driver: '', car: '',
       status: 'not_assigned', notes: '' }
   ]);
   assert.strictEqual(onlyDup.trips.length, 0);
@@ -202,6 +209,44 @@ function makeFakeBlobClient() {
     'purana status canonical ho gaya');
   const oldUpdated = await backend.update('old-1', { car: 'Innova' });
   assert.strictEqual(oldUpdated.status, 'assigned');
+
+  /* Update me number badal kar dusri trip wala number lagana reject hai,
+   * aur purana record bilkul nahi badalta. Apna number (+91 format me)
+   * rakhna hamesha chalta hai. */
+  await assert.rejects(
+    backend.update(newId, { contact: '+91 99749 63365' }),
+    err => err.code === 'DUPLICATE_PHONE' &&
+      err.message.includes('Ye number pehle se save hai (Magraj ji)'));
+  trips = await backend.list();
+  assert.strictEqual(trips.find(t => t.id === newId).contact, '9000000000',
+    'reject hue update se number nahi badla');
+  const ownNumber = await backend.update(newId,
+    { contact: '+91 90000 00000', notes: 'Apna number rakha' });
+  assert.strictEqual(ownNumber.contact, '+91 90000 00000');
+  assert.strictEqual(ownNumber.notes, 'Apna number rakha');
+
+  /* Cancelled-only number dobara book ho sakta hai. Uske baad purani
+   * cancelled trip ko active karna duplicate hoga, kyunki wahi number
+   * ab nayi non-cancelled trip par hai. */
+  const cancelledOnly = await backend.insertMany([{
+    guest_name: 'Cancel Guest', contact: '9300000001', adults: 1, children: 0,
+    pickup: 'Resort', drop_location: 'Pune', date: '2026-12-16',
+    time: '09:00', train_time: '', driver: '', car: '',
+    status: 'cancelled', notes: ''
+  }]);
+  assert.strictEqual(cancelledOnly.trips.length, 1);
+  const rebooked = await backend.insertMany([{
+    guest_name: 'Cancel Guest', contact: '+91 93000 00001', adults: 1,
+    children: 0, pickup: 'Resort', drop_location: 'Pune',
+    date: '2026-12-17', time: '11:00', train_time: '', driver: '', car: '',
+    status: 'not_assigned', notes: ''
+  }]);
+  assert.strictEqual(rebooked.trips.length, 1,
+    'cancelled-only number re-book ho gaya');
+  assert.strictEqual(rebooked.duplicateCount, 0);
+  await assert.rejects(
+    backend.update(cancelledOnly.trips[0].id, { status: 'not_assigned' }),
+    err => err.code === 'DUPLICATE_PHONE');
 
   /* Delete kahin nahi hai: na backend me, na db exports me */
   for (const key of Object.keys(backend)) {

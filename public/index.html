@@ -141,7 +141,7 @@
     <section id="paneText">
       <label for="roughText">Guest ki rough list yaha likho ya paste karo (Hindi / Hinglish / English)</label>
       <textarea id="roughText" placeholder="Guest name - magraj ji&#10;Contact no - 9974963365&#10;Resort to panvel&#10;Time - 8:30 pm"></textarea>
-      <p class="muted">Ek saath kai guest bhi chalenge. Naam, number, pax, jagah, date, time, train time — sab khud samajh lega. Jo trip pehle se save hai (same number, date, time) wo duplicate save nahi hogi.</p>
+      <p class="muted">Ek saath kai guest bhi chalenge. Naam, number, pax, jagah, date, time, train time — sab khud samajh lega. Duplicate sirf phone number se check hoga: jo number pehle se save hai, wo dobara save nahi hoga, date/time chahe alag ho. Alag number wale guest same time/train/car me chalenge.</p>
       <div class="dlgfoot">
         <button data-close>Band karo</button>
         <button class="primary" id="parseBtn">Padho aur trips banao</button>
@@ -201,7 +201,17 @@
 var allTrips = [];
 var selectedDate = TripParser.todayStr();
 var editingId = null;
-var DUPLICATE_MSG = 'Ye trip pehle se save hai (same number, date, time), duplicate save nahi kiya.';
+function duplicateMsg(duplicates) {
+  var names = [];
+  (duplicates || []).forEach(function (d) {
+    if (d.existingName && names.indexOf(d.existingName) < 0) {
+      names.push(d.existingName);
+    }
+  });
+  return 'Ye number pehle se save hai' +
+    (names.length ? ' (' + names.join(', ') + ')' : '') +
+    ', duplicate save nahi kiya.';
+}
 
 function $(id) { return document.getElementById(id); }
 function esc(s) {
@@ -531,12 +541,14 @@ $('parseBtn').onclick = async function () {
   var result = TripParser.parseTripText(text, { today: TripParser.todayStr() });
   /* Client-side duplicate pre-check; server bhi wahi check karta hai. */
   var part = TripLogic.partitionDuplicates(allTrips, result.complete);
-  var duplicateCount = part.duplicates.length;
+  var duplicateEntries = part.duplicates.slice();
+  var duplicateCount = duplicateEntries.length;
   var savedCount = 0;
   try {
     if (part.fresh.length) {
       var data = await api('POST', { trips: part.fresh });
       savedCount = (data.trips || []).length;
+      duplicateEntries = duplicateEntries.concat(data.duplicates || []);
       duplicateCount += data.duplicateCount || 0;
       await load(true);
       var firstDate = (data.trips && data.trips[0] && data.trips[0].date) ||
@@ -547,7 +559,8 @@ $('parseBtn').onclick = async function () {
     var messages = [];
     if (savedCount) messages.push(savedCount + ' trip text se add ho gaye ✅');
     if (duplicateCount) {
-      messages.push(duplicateCount + ' duplicate skip hue. ' + DUPLICATE_MSG);
+      messages.push(duplicateCount + ' duplicate skip hue. ' +
+        duplicateMsg(duplicateEntries));
     }
     if (result.incomplete.length) {
       /* Detail adhoori hai: form me bhara hua kholo, galat trip add mat karo. */
@@ -580,10 +593,33 @@ $('tripForm').onsubmit = async function (e) {
     car: $('f_car').value.trim()
   };
   trip.status = TripLogic.statusAfterDriverAssign(trip.status, trip.driver);
-  /* Nayi trip duplicate hai to yahin rok do; edit par check nahi. */
-  if (!editingId && TripLogic.partitionDuplicates(allTrips, [trip]).duplicates.length) {
-    alert(DUPLICATE_MSG);
-    return;
+  /* Duplicate sirf phone number se hai. Nayi trip par number pehle se
+   * ho to yahin rok do. Edit par apna number rakhna chalega; number
+   * badal kar dusri non-cancelled trip wala number lagaya to rok do.
+   * Server bhi wahi check karta hai. */
+  if (!editingId) {
+    var newDuplicates = TripLogic.partitionDuplicates(allTrips, [trip]).duplicates;
+    if (newDuplicates.length) {
+      alert(duplicateMsg(newDuplicates));
+      return;
+    }
+  } else if (TripLogic.statusKey(trip.status) !== 'cancelled') {
+    var original = allTrips.find(function (x) {
+      return String(x.id) === String(editingId);
+    });
+    var contactChanged = !original ||
+      TripLogic.normalizePhone(trip.contact) !==
+        TripLogic.normalizePhone(original.contact);
+    var reactivating = original &&
+      TripLogic.statusKey(original.status) === 'cancelled';
+    if (contactChanged || reactivating) {
+      var conflict = TripLogic.findPhoneConflict(
+        allTrips, trip.contact, editingId);
+      if (conflict) {
+        alert(duplicateMsg([{ existingName: conflict.guest_name || '' }]));
+        return;
+      }
+    }
   }
   try {
     if (editingId) {
@@ -592,7 +628,7 @@ $('tripForm').onsubmit = async function (e) {
       var data = await api('POST', { trip: trip });
       if (!(data.trips || []).length && data.duplicateCount) {
         await load(true);
-        alert(data.message || DUPLICATE_MSG);
+        alert(data.message || duplicateMsg(data.duplicates));
         return;
       }
     }
