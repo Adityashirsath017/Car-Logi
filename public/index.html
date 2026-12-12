@@ -11,36 +11,70 @@
   header { background:#14532d; color:#fff; padding:14px 16px; position:sticky; top:0; z-index:5; }
   header h1 { margin:0; font-size:20px; }
   header p { margin:2px 0 0; font-size:13px; opacity:.85; }
+  .headrow { display:flex; align-items:flex-start; gap:12px; }
+  .headmain { flex:1; min-width:0; }
+  .clockbox { text-align:right; flex-shrink:0; }
+  .clock { font-size:26px; font-weight:800; line-height:1.05; font-variant-numeric:tabular-nums; }
+  .clockdate { font-size:12px; opacity:.85; }
+  .nexttrip { margin-top:10px; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.35);
+              border-radius:10px; padding:9px 12px; font-size:15px; font-weight:700; }
+  .nexttrip.urgent { background:#dc2626; border-color:#fecaca; }
+  .bellbtn { margin-top:8px; padding:8px 13px; border-radius:999px; border:1px solid rgba(255,255,255,.6);
+             background:transparent; color:#fff; font-size:14px; font-weight:700; cursor:pointer; }
+  .bellbtn:disabled { opacity:.75; cursor:default; }
   main { max-width:640px; margin:0 auto; padding:12px 12px 96px; }
   .datenav { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0 14px; }
   .datenav button, .datenav input[type=date] { padding:9px 12px; border:1px solid #cbd5e1;
     border-radius:10px; background:#fff; font-size:15px; }
   .datenav .datelabel { font-weight:700; font-size:16px; margin-right:auto; }
+  .urgentbanner { background:#fef2f2; border:2px solid #dc2626; color:#7f1d1d;
+                  border-radius:12px; padding:11px 13px; margin-bottom:12px; }
+  .urgentbanner .utitle { font-weight:800; font-size:16px; margin-bottom:6px; }
+  .urgentbanner button { display:block; width:100%; text-align:left; background:#fff;
+    border:1px solid #fecaca; color:#7f1d1d; border-radius:9px; padding:8px 10px;
+    margin-top:6px; font-size:15px; font-weight:700; cursor:pointer; }
   .card { background:#fff; border-radius:14px; padding:14px; margin-bottom:12px;
           box-shadow:0 1px 4px rgba(0,0,0,.08); border-left:6px solid #94a3b8; }
-  .card.assigned { border-left-color:#16a34a; }
-  .card.done { border-left-color:#2563eb; opacity:.75; }
-  .card.cancelled { border-left-color:#dc2626; opacity:.6; }
+  .card.not_assigned { border-left-color:#f59e0b; }
+  .card.assigned { border-left-color:#2563eb; }
+  .card.en_route { border-left-color:#0ea5e9; background:#f0f9ff; }
+  .card.picked_up { border-left-color:#9333ea; background:#faf5ff; }
+  .card.done { border-left-color:#16a34a; background:#f0fdf4; opacity:.85; }
+  .card.cancelled { border-left-color:#94a3b8; opacity:.6; }
+  .card.cancelled .guest, .card.cancelled .timeblock { text-decoration:line-through; }
+  .card.urgent, .card.overdue { border:2px solid #dc2626; border-left:8px solid #dc2626;
+          background:#fef2f2; animation:urgentPulse 1.2s ease-in-out infinite; }
+  @keyframes urgentPulse {
+    0%, 100% { box-shadow:0 0 0 0 rgba(220,38,38,.45); }
+    50% { box-shadow:0 0 0 7px rgba(220,38,38,0); }
+  }
   .timeblock { font-size:26px; font-weight:800; line-height:1.1; }
   .guest { font-size:18px; font-weight:700; margin-top:2px; }
   .row { margin-top:5px; font-size:15px; }
   .muted { color:#64748b; font-size:13px; }
   .badge { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px;
-           font-weight:700; background:#e2e8f0; }
+           font-weight:700; background:#e2e8f0; vertical-align:middle; }
+  .badge.not_assigned { background:#fef3c7; color:#92400e; }
+  .badge.assigned { background:#dbeafe; color:#1e40af; }
+  .badge.en_route { background:#e0f2fe; color:#075985; }
+  .badge.picked_up { background:#f3e8ff; color:#6b21a8; }
+  .badge.done { background:#dcfce7; color:#166534; }
+  .badge.cancelled { background:#e2e8f0; color:#475569; }
   .badge.warn { background:#fef3c7; color:#92400e; }
-  .badge.ok { background:#dcfce7; color:#166534; }
-  .badge.done { background:#dbeafe; color:#1e40af; }
-  .badge.cancel { background:#fee2e2; color:#991b1b; }
+  .badge.urgent { background:#dc2626; color:#fff; }
   a.call { color:#14532d; font-weight:700; text-decoration:none; }
   .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
-  .actions button { padding:8px 12px; border-radius:10px; border:1px solid #cbd5e1;
-                    background:#fff; font-size:14px; cursor:pointer; }
+  .actions button { padding:9px 13px; border-radius:10px; border:1px solid #cbd5e1;
+                    background:#fff; font-size:14px; font-weight:700; cursor:pointer; }
   .actions button.primary { background:#14532d; color:#fff; border-color:#14532d; }
+  .actions button.go-en_route { background:#0284c7; color:#fff; border-color:#0284c7; }
+  .actions button.go-picked_up { background:#9333ea; color:#fff; border-color:#9333ea; }
+  .actions button.go-done { background:#16a34a; color:#fff; border-color:#16a34a; }
   .chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; align-items:center; }
   .chip { padding:6px 11px; border-radius:999px; border:1px solid #16a34a; color:#166534;
           background:#f0fdf4; font-size:14px; cursor:pointer; }
-  .chip.busy { border-color:#cbd5e1; color:#94a3b8; background:#f8fafc; cursor:default;
-               text-decoration:line-through; }
+  .chip.shared { border-color:#0284c7; color:#075985; background:#f0f9ff; }
+  .chip.busy { border-color:#f59e0b; color:#92400e; background:#fffbeb; }
   .fab { position:fixed; left:50%; transform:translateX(-50%); bottom:18px; z-index:6;
          background:#14532d; color:#fff; border:0; border-radius:999px;
          padding:15px 26px; font-size:17px; font-weight:700;
@@ -64,16 +98,28 @@
   .dlgfoot button.primary { background:#14532d; color:#fff; border-color:#14532d; }
   .notice { background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46;
             padding:10px 12px; border-radius:10px; margin-bottom:12px; font-size:14px; }
+  .notice.warn { background:#fffbeb; border-color:#fde68a; color:#92400e; font-weight:700; }
   .empty { text-align:center; color:#64748b; padding:36px 10px; font-size:16px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>🚗 Guest Car Logistics</h1>
-  <p>Pickup / drop list — time ke hisaab se. Saara data save rehta hai, kuch delete nahi hota.</p>
+  <div class="headrow">
+    <div class="headmain">
+      <h1>🚗 Guest Car Logistics</h1>
+      <p>Pickup / drop list — time ke hisaab se. Saara data save rehta hai, kuch delete nahi hota.</p>
+      <button class="bellbtn" id="notifyBtn">🔔 Notification on karo</button>
+    </div>
+    <div class="clockbox">
+      <div class="clock" id="liveClock">--:--:--</div>
+      <div class="clockdate" id="liveDate"></div>
+    </div>
+  </div>
+  <div class="nexttrip" id="nextTrip">Agli trip: load ho raha hai…</div>
 </header>
 <main>
   <div id="notice"></div>
+  <div id="urgentBanner"></div>
   <div class="datenav">
     <span class="datelabel" id="dateLabel"></span>
     <button id="prevDay" aria-label="Pichla din">◀</button>
@@ -95,7 +141,7 @@
     <section id="paneText">
       <label for="roughText">Guest ki rough list yaha likho ya paste karo (Hindi / Hinglish / English)</label>
       <textarea id="roughText" placeholder="Guest name - magraj ji&#10;Contact no - 9974963365&#10;Resort to panvel&#10;Time - 8:30 pm"></textarea>
-      <p class="muted">Ek saath kai guest bhi chalenge. Naam, number, pax, jagah, date, time, train time — sab khud samajh lega.</p>
+      <p class="muted">Ek saath kai guest bhi chalenge. Naam, number, pax, jagah, date, time, train time — sab khud samajh lega. Jo trip pehle se save hai (same number, date, time) wo duplicate save nahi hogi.</p>
       <div class="dlgfoot">
         <button data-close>Band karo</button>
         <button class="primary" id="parseBtn">Padho aur trips banao</button>
@@ -123,8 +169,12 @@
         <label>Notes</label><input id="f_notes">
         <label>Status</label>
         <select id="f_status">
-          <option>Not assigned</option><option>Assigned</option>
-          <option>Done</option><option>Cancelled</option>
+          <option value="not_assigned">Not assigned</option>
+          <option value="assigned">Assigned</option>
+          <option value="en_route">Gadi nikli</option>
+          <option value="picked_up">Pickup ho gaya</option>
+          <option value="done">Complete</option>
+          <option value="cancelled">Cancelled</option>
         </select>
         <h3 style="margin:16px 0 0">Driver / Car assign karo</h3>
         <label>Driver ka naam</label>
@@ -151,6 +201,7 @@
 var allTrips = [];
 var selectedDate = TripParser.todayStr();
 var editingId = null;
+var DUPLICATE_MSG = 'Ye trip pehle se save hai (same number, date, time), duplicate save nahi kiya.';
 
 function $(id) { return document.getElementById(id); }
 function esc(s) {
@@ -172,9 +223,24 @@ function shiftDate(ds, days) {
   var d = new Date(ds + 'T00:00:00'); d.setDate(d.getDate() + days);
   return TripParser.todayStr(d);
 }
-function notice(msg) {
-  $('notice').innerHTML = msg ? '<div class="notice">' + esc(msg) + '</div>' : '';
-  if (msg) setTimeout(function () { notice(''); }, 5000);
+var noticeTimer = null;
+function notice(msg, warn, ms) {
+  $('notice').innerHTML = msg
+    ? '<div class="notice' + (warn ? ' warn' : '') + '">' + esc(msg) + '</div>' : '';
+  if (noticeTimer) clearTimeout(noticeTimer);
+  if (msg) noticeTimer = setTimeout(function () { notice(''); }, ms || 6000);
+}
+function routeOf(t) {
+  return [t.pickup, t.drop_location].filter(Boolean).join(' → ') || 'Jagah nahi likhi';
+}
+function countdownText(minutesUntil) {
+  var abs = Math.abs(minutesUntil);
+  var totalMin = minutesUntil < 0 ? Math.floor(abs) : Math.ceil(abs);
+  if (totalMin < 60) return totalMin + ' min';
+  var h = Math.floor(totalMin / 60), m = totalMin % 60;
+  if (h < 24) return h + ' ghante' + (m ? ' ' + m + ' min' : '');
+  var d = Math.floor(h / 24);
+  return d + ' din' + (h % 24 ? ' ' + (h % 24) + ' ghante' : '');
 }
 
 async function api(method, body) {
@@ -188,71 +254,198 @@ async function api(method, body) {
   return data;
 }
 
-async function load() {
-  var data = await api('GET');
-  allTrips = TripLogic.sortTrips(data.trips || []);
-  render();
+async function load(silent) {
+  try {
+    var data = await api('GET');
+    allTrips = TripLogic.sortTrips(data.trips || []);
+    render();
+  } catch (err) {
+    if (!silent) throw err;
+    /* Auto-refresh fail ho to purani list hi dikhti rahe. */
+  }
 }
 
+/* ---------- Live clock, next trip, urgent banner, notifications ---------- */
+var notifiedKeys = {};
+try {
+  notifiedKeys = JSON.parse(localStorage.getItem('gcl-notified') || '{}');
+} catch (e) { notifiedKeys = {}; }
+
+function saveNotified() {
+  try { localStorage.setItem('gcl-notified', JSON.stringify(notifiedKeys)); } catch (e) {}
+}
+
+function updateNotifyBtn() {
+  var btn = $('notifyBtn');
+  if (!('Notification' in window)) {
+    btn.textContent = '🔔 Notification is browser me nahi hai';
+    btn.disabled = true;
+  } else if (Notification.permission === 'granted') {
+    btn.textContent = '🔔 Notification on hai';
+    btn.disabled = true;
+  } else if (Notification.permission === 'denied') {
+    btn.textContent = '🔔 Notification band hai (browser setting se on karo)';
+    btn.disabled = true;
+  } else {
+    btn.textContent = '🔔 Notification on karo';
+    btn.disabled = false;
+  }
+}
+$('notifyBtn').onclick = async function () {
+  if (!('Notification' in window)) return;
+  try { await Notification.requestPermission(); } catch (e) {}
+  updateNotifyBtn();
+  checkNotifications(new Date());
+};
+
+function checkNotifications(now) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  TripLogic.urgentTrips(allTrips, now).forEach(function (t) {
+    var key = String(t.id) + '|' + t.date + '|' + t.time;
+    if (notifiedKeys[key]) return;
+    notifiedKeys[key] = true;
+    saveNotified();
+    var u = TripLogic.urgency(t, now);
+    var title = u.level === 'overdue'
+      ? '⚠ Time ho gaya: ' + (t.guest_name || 'Guest')
+      : '🚨 Agli trip ' + countdownText(u.minutesUntil) + ' me: ' + (t.guest_name || 'Guest');
+    var body = fmtTime(t.time) + ' • ' + routeOf(t) +
+      (t.driver ? ' • Driver: ' + t.driver : ' • Driver assign nahi hua') +
+      (t.car ? ' • Car: ' + t.car : '');
+    try { new Notification(title, { body: body, tag: 'gcl-' + key }); } catch (e) {}
+  });
+}
+
+function updateLive(now) {
+  now = now || new Date();
+  $('liveClock').textContent = now.toLocaleTimeString('en-IN',
+    { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }).toUpperCase();
+  $('liveDate').textContent = now.toLocaleDateString('en-IN',
+    { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+
+  var next = TripLogic.nextTrip(allTrips, now);
+  var box = $('nextTrip');
+  if (!next) {
+    box.textContent = 'Agli trip: koi pending trip nahi hai ✅';
+    box.classList.remove('urgent');
+  } else {
+    var u = TripLogic.urgency(next, now);
+    var when = next.date === TripParser.todayStr(now)
+      ? fmtTime(next.time)
+      : fmtDate(next.date) + ', ' + fmtTime(next.time);
+    if (u.level === 'overdue') {
+      box.textContent = '⚠ Time ho gaya: ' + next.guest_name + ', ' + when +
+        ' (' + countdownText(u.minutesUntil) + ' pehle tha) • ' + routeOf(next);
+    } else {
+      box.textContent = 'Agli trip: ' + next.guest_name + ', ' + when +
+        ', ' + countdownText(u.minutesUntil) + ' me • ' + routeOf(next);
+    }
+    box.classList.toggle('urgent', u.level === 'urgent' || u.level === 'overdue');
+  }
+
+  var urgent = TripLogic.urgentTrips(allTrips, now);
+  if (!urgent.length) {
+    $('urgentBanner').innerHTML = '';
+  } else {
+    $('urgentBanner').innerHTML =
+      '<div class="urgentbanner"><div class="utitle">🚨 URGENT — inko pehle priority do</div>' +
+      urgent.map(function (t) {
+        var uu = TripLogic.urgency(t, now);
+        var label = uu.level === 'overdue'
+          ? '⚠ Time ho gaya (' + countdownText(uu.minutesUntil) + ' pehle)'
+          : '⏰ ' + countdownText(uu.minutesUntil) + ' me';
+        return '<button data-jump-date="' + esc(t.date) + '">' + esc(t.guest_name) +
+          ' — ' + fmtTime(t.time) + ' • ' + esc(routeOf(t)) + ' • ' + label + '</button>';
+      }).join('') + '</div>';
+  }
+}
+
+/* ---------- List rendering ---------- */
 function statusBadge(t) {
-  if (t.status === 'Done') return '<span class="badge done">Done</span>';
-  if (t.status === 'Cancelled') return '<span class="badge cancel">Cancelled</span>';
-  if (t.driver && t.car) return '<span class="badge ok">Assigned</span>';
-  return '<span class="badge warn">assign nahi hua</span>';
+  var key = TripLogic.statusKey(t.status);
+  return '<span class="badge ' + key + '">' + esc(TripLogic.statusLabel(t.status)) + '</span>';
+}
+function urgentBadge(t, now) {
+  var u = TripLogic.urgency(t, now);
+  if (u.level === 'urgent') {
+    return ' <span class="badge urgent">🚨 URGENT • ' + countdownText(u.minutesUntil) + ' me</span>';
+  }
+  if (u.level === 'overdue') {
+    return ' <span class="badge urgent">⚠ Time ho gaya • ' + countdownText(u.minutesUntil) + ' pehle</span>';
+  }
+  return '';
 }
 
 function chipsHtml(trip, field, label) {
   var a = TripLogic.availability(allTrips, trip, field);
-  if (!a.free.length && !a.busy.length) return '';
+  if (!a.free.length && !a.shared.length && !a.busy.length) return '';
   var html = '<div class="chips"><span class="muted">' + label + ':</span>';
   a.free.forEach(function (name) {
-    html += '<button class="chip" data-assign="' + field + '" data-id="' + trip.id +
+    html += '<button class="chip" data-assign="' + field + '" data-id="' + esc(String(trip.id)) +
             '" data-value="' + esc(name) + '">+ ' + esc(name) + '</button>';
   });
-  a.busy.forEach(function (name) {
-    html += '<span class="chip busy" title="Is time par busy hai">' + esc(name) + ' (busy)</span>';
+  /* Shared ride: wahi driver/car isi time par ek aur guest ke saath hai.
+   * Ek car me 2-3 guest chal sakte hain, assign kabhi roka nahi jata. */
+  a.shared.forEach(function (name) {
+    html += '<button class="chip shared" data-assign="' + field + '" data-id="' + esc(String(trip.id)) +
+            '" data-value="' + esc(name) + '" title="Isi time par ek aur guest hai, shared chalega">+ ' +
+            esc(name) + ' (shared)</button>';
   });
-  if (!a.free.length && a.busy.length) {
-    html += '<span class="muted">Is time par saare saved ' +
-            (field === 'driver' ? 'drivers' : 'cars') + ' busy hain</span>';
-  }
+  a.busy.forEach(function (name) {
+    html += '<button class="chip busy" data-assign="' + field + '" data-id="' + esc(String(trip.id)) +
+            '" data-value="' + esc(name) + '" title="Paas ke time par trip hai">+ ' +
+            esc(name) + ' (busy)</button>';
+  });
   return html + '</div>';
 }
 
+var PROGRESS_BUTTONS = {
+  en_route: '🚗 Gadi nikli',
+  picked_up: '🙋 Pickup ho gaya',
+  done: '✅ Complete'
+};
+
 function render() {
+  var now = new Date();
+  updateLive(now);
   $('dateLabel').textContent = fmtDate(selectedDate);
   $('datePicker').value = selectedDate;
-  var trips = allTrips.filter(function (t) { return t.date === selectedDate; });
+  var trips = TripLogic.sortTrips(
+    allTrips.filter(function (t) { return t.date === selectedDate; }));
   if (!trips.length) {
     $('list').innerHTML = '<div class="empty">Is date par koi trip nahi hai.<br>Niche "Trip add karo" se add karo.</div>';
     return;
   }
   $('list').innerHTML = trips.map(function (t) {
-    var cls = t.status === 'Done' ? 'done' : t.status === 'Cancelled' ? 'cancelled'
-            : (t.driver ? 'assigned' : '');
+    var key = TripLogic.statusKey(t.status);
+    var u = TripLogic.urgency(t, now);
+    var cls = key + (u.level === 'urgent' || u.level === 'overdue' ? ' ' + u.level : '');
     var pax = t.adults + ' adults' + (t.children ? ', ' + t.children + ' children' : '');
-    var route = [t.pickup, t.drop_location].filter(Boolean).join(' → ') || 'Jagah nahi likhi';
     var html = '<article class="card ' + cls + '">' +
       '<div class="timeblock">' + fmtTime(t.time) + '</div>' +
-      '<div class="guest">' + esc(t.guest_name) + ' ' + statusBadge(t) + '</div>' +
-      '<div class="row">📍 ' + esc(route) + '</div>' +
+      '<div class="guest">' + esc(t.guest_name) + ' ' + statusBadge(t) + urgentBadge(t, now) + '</div>' +
+      '<div class="row">📍 ' + esc(routeOf(t)) + '</div>' +
       '<div class="row">👥 ' + esc(pax) + '</div>';
     if (t.contact) html += '<div class="row">📞 <a class="call" href="tel:' + esc(t.contact) + '">' + esc(t.contact) + '</a></div>';
     if (t.train_time) html += '<div class="row">🚆 Train time: <b>' + fmtTime(t.train_time) + '</b></div>';
     html += '<div class="row">🧑‍✈️ Driver: ' + (t.driver ? '<b>' + esc(t.driver) + '</b>' : '<span class="badge warn">assign nahi hua</span>') +
             ' &nbsp; 🚗 Car: ' + (t.car ? '<b>' + esc(t.car) + '</b>' : '<span class="badge warn">assign nahi hui</span>') + '</div>';
     if (t.notes) html += '<div class="row muted">' + esc(t.notes) + '</div>';
-    if (t.status !== 'Done' && t.status !== 'Cancelled') {
-      if (!t.driver) html += chipsHtml(t, 'driver', 'Free driver');
-      if (!t.car) html += chipsHtml(t, 'car', 'Free car');
+    if (key !== 'done' && key !== 'cancelled') {
+      if (!t.driver) html += chipsHtml(t, 'driver', 'Driver');
+      if (!t.car) html += chipsHtml(t, 'car', 'Car');
     }
     html += '<div class="actions">' +
-      '<button data-edit="' + t.id + '">Edit / Assign</button>';
-    if (t.status === 'Done') {
-      html += '<button data-undone="' + t.id + '">Done hatao</button>';
-    } else if (t.status !== 'Cancelled') {
-      html += '<button class="primary" data-done="' + t.id + '">Done mark karo</button>' +
-              '<button data-cancel="' + t.id + '">Cancelled mark karo</button>';
+      '<button data-edit="' + esc(String(t.id)) + '">Edit / Assign</button>';
+    var next = TripLogic.nextStatus(t.status);
+    if (next) {
+      html += '<button class="go-' + next + '" data-progress="' + esc(String(t.id)) +
+              '" data-next="' + next + '">' + PROGRESS_BUTTONS[next] + '</button>';
+    }
+    if (key === 'done') {
+      html += '<button data-undone="' + esc(String(t.id)) + '">Done hatao</button>';
+    } else if (key !== 'cancelled') {
+      html += '<button data-cancel="' + esc(String(t.id)) + '">Cancelled mark karo</button>';
     }
     return html + '</div></article>';
   }).join('');
@@ -285,7 +478,7 @@ function fillForm(t) {
   $('f_time').value = t.time || '';
   $('f_train_time').value = t.train_time || '';
   $('f_notes').value = t.notes || '';
-  $('f_status').value = t.status || 'Not assigned';
+  $('f_status').value = TripLogic.statusKey(t.status);
   $('f_driver').value = t.driver || '';
   $('f_car').value = t.car || '';
   $('driverList').innerHTML = TripLogic.knownValues(allTrips, 'driver')
@@ -299,19 +492,20 @@ function formChips(field, elId, inputId) {
   var target = { id: editingId, date: $('f_date').value || selectedDate, time: $('f_time').value };
   var a = TripLogic.availability(allTrips, target, field);
   var el = $(elId);
-  if (!a.free.length && !a.busy.length) { el.innerHTML = ''; return; }
-  var html = '<span class="muted">' + (field === 'driver' ? 'Free driver' : 'Free car') + ':</span>';
+  if (!a.free.length && !a.shared.length && !a.busy.length) { el.innerHTML = ''; return; }
+  var html = '<span class="muted">' + (field === 'driver' ? 'Driver' : 'Car') + ':</span>';
   a.free.forEach(function (name) {
     html += '<button type="button" class="chip" data-formchip="' + inputId +
             '" data-value="' + esc(name) + '">+ ' + esc(name) + '</button>';
   });
-  a.busy.forEach(function (name) {
-    html += '<span class="chip busy">' + esc(name) + ' (busy)</span>';
+  a.shared.forEach(function (name) {
+    html += '<button type="button" class="chip shared" data-formchip="' + inputId +
+            '" data-value="' + esc(name) + '">+ ' + esc(name) + ' (shared)</button>';
   });
-  if (!a.free.length && a.busy.length) {
-    html += '<span class="muted">Is time par saare saved ' +
-            (field === 'driver' ? 'drivers' : 'cars') + ' busy hain</span>';
-  }
+  a.busy.forEach(function (name) {
+    html += '<button type="button" class="chip busy" data-formchip="' + inputId +
+            '" data-value="' + esc(name) + '">+ ' + esc(name) + ' (busy)</button>';
+  });
   el.innerHTML = html;
 }
 function refreshFormChips() {
@@ -335,22 +529,36 @@ $('parseBtn').onclick = async function () {
   var text = $('roughText').value.trim();
   if (!text) { alert('Pehle guest ki list likho.'); return; }
   var result = TripParser.parseTripText(text, { today: TripParser.todayStr() });
+  /* Client-side duplicate pre-check; server bhi wahi check karta hai. */
+  var part = TripLogic.partitionDuplicates(allTrips, result.complete);
+  var duplicateCount = part.duplicates.length;
+  var savedCount = 0;
   try {
-    if (result.complete.length) {
-      await api('POST', { trips: result.complete });
-      await load();
-      if (result.complete[0].date) selectedDate = result.complete[0].date;
+    if (part.fresh.length) {
+      var data = await api('POST', { trips: part.fresh });
+      savedCount = (data.trips || []).length;
+      duplicateCount += data.duplicateCount || 0;
+      await load(true);
+      var firstDate = (data.trips && data.trips[0] && data.trips[0].date) ||
+                      (result.complete[0] && result.complete[0].date);
+      if (firstDate) selectedDate = firstDate;
       render();
-      notice(result.complete.length + ' trip text se add ho gaye ✅');
+    }
+    var messages = [];
+    if (savedCount) messages.push(savedCount + ' trip text se add ho gaye ✅');
+    if (duplicateCount) {
+      messages.push(duplicateCount + ' duplicate skip hue. ' + DUPLICATE_MSG);
     }
     if (result.incomplete.length) {
-      // Detail adhoori hai: form me bhara hua kholo, galat trip add mat karo.
+      /* Detail adhoori hai: form me bhara hua kholo, galat trip add mat karo. */
       fillForm(result.incomplete[0]);
       showTab('form');
-      alert('Ek trip me kuch detail reh gayi hai. Form me bhar diya hai, pura karke Save karo.');
+      alert((messages.length ? messages.join('\n') + '\n' : '') +
+        'Ek trip me kuch detail reh gayi hai. Form me bhar diya hai, pura karke Save karo.');
       return;
     }
     dialog.close();
+    if (messages.length) notice(messages.join(' '), duplicateCount > 0, 9000);
   } catch (err) { alert(err.message); }
 };
 
@@ -371,13 +579,26 @@ $('tripForm').onsubmit = async function (e) {
     driver: $('f_driver').value.trim(),
     car: $('f_car').value.trim()
   };
-  if (trip.driver && trip.status === 'Not assigned') trip.status = 'Assigned';
+  trip.status = TripLogic.statusAfterDriverAssign(trip.status, trip.driver);
+  /* Nayi trip duplicate hai to yahin rok do; edit par check nahi. */
+  if (!editingId && TripLogic.partitionDuplicates(allTrips, [trip]).duplicates.length) {
+    alert(DUPLICATE_MSG);
+    return;
+  }
   try {
-    if (editingId) await api('PUT', Object.assign({ id: editingId }, trip));
-    else await api('POST', { trip: trip });
+    if (editingId) {
+      await api('PUT', Object.assign({ id: editingId }, trip));
+    } else {
+      var data = await api('POST', { trip: trip });
+      if (!(data.trips || []).length && data.duplicateCount) {
+        await load(true);
+        alert(data.message || DUPLICATE_MSG);
+        return;
+      }
+    }
     selectedDate = trip.date;
     dialog.close();
-    await load();
+    await load(true);
     notice('Trip save ho gayi ✅');
   } catch (err) { alert(err.message); }
 };
@@ -387,26 +608,34 @@ document.addEventListener('click', async function (e) {
   var b = e.target.closest('button');
   if (!b) return;
   try {
-    if (b.dataset.assign) {
+    if (b.dataset.jumpDate) {
+      selectedDate = b.dataset.jumpDate;
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (b.dataset.assign) {
       var patch = { id: b.dataset.id };
       patch[b.dataset.assign] = b.dataset.value;
       await api('PUT', patch);
-      await load();
+      await load(true);
       notice((b.dataset.assign === 'driver' ? 'Driver' : 'Car') + ' assign ho gaya ✅');
     } else if (b.dataset.formchip) {
       $(b.dataset.formchip).value = b.dataset.value;
     } else if (b.dataset.edit) {
       var t = allTrips.find(function (x) { return String(x.id) === b.dataset.edit; });
       fillForm(t); showTab('form'); dialog.showModal();
-    } else if (b.dataset.done) {
-      await api('PUT', { id: b.dataset.done, status: 'Done' }); await load();
+    } else if (b.dataset.progress) {
+      await api('PUT', { id: b.dataset.progress, status: b.dataset.next });
+      await load(true);
+      notice(TripLogic.statusLabel(b.dataset.next) + ' mark ho gaya ✅');
     } else if (b.dataset.undone) {
       var t2 = allTrips.find(function (x) { return String(x.id) === b.dataset.undone; });
-      await api('PUT', { id: b.dataset.undone, status: t2 && t2.driver ? 'Assigned' : 'Not assigned' });
-      await load();
+      await api('PUT', { id: b.dataset.undone,
+        status: t2 && t2.driver ? 'assigned' : 'not_assigned' });
+      await load(true);
     } else if (b.dataset.cancel) {
       if (confirm('Trip Cancelled mark karun? Record history me rahega, delete nahi hoga.')) {
-        await api('PUT', { id: b.dataset.cancel, status: 'Cancelled' }); await load();
+        await api('PUT', { id: b.dataset.cancel, status: 'cancelled' });
+        await load(true);
       }
     }
   } catch (err) { alert(err.message); }
@@ -418,7 +647,23 @@ $('nextDay').onclick = function () { selectedDate = shiftDate(selectedDate, 1); 
 $('todayBtn').onclick = function () { selectedDate = TripParser.todayStr(); render(); };
 $('datePicker').onchange = function () { if (this.value) { selectedDate = this.value; render(); } };
 
-load().catch(function (err) {
+/* ---------- Live tick + auto-refresh ----------
+ * Har second ghadi aur countdown; har 30 second urgency dobara aur
+ * server se taazi list, taaki dusro ki add ki trips bina reload dikhein
+ * aur list hamesha time ke hisaab se sorted rahe. */
+updateNotifyBtn();
+updateLive(new Date());
+setInterval(function () {
+  var now = new Date();
+  updateLive(now);
+  checkNotifications(now);
+  if (now.getSeconds() % 30 === 0) render();
+}, 1000);
+setInterval(function () {
+  load(true).then(function () { checkNotifications(new Date()); });
+}, 30000);
+
+load().then(function () { checkNotifications(new Date()); }).catch(function (err) {
   $('list').innerHTML = '<div class="empty">Data load nahi hua: ' + esc(err.message) + '</div>';
 });
 </script>

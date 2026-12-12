@@ -97,7 +97,7 @@
     var trip = {
       guest_name: '', contact: '', adults: 1, children: 0,
       pickup: '', drop_location: '', date: '', time: '', train_time: '',
-      driver: '', car: '', status: 'Not assigned', notes: ''
+      driver: '', car: '', status: 'not_assigned', notes: ''
     };
     var lines = block.split(/\n/).map(function (l) { return l.trim(); }).filter(Boolean);
     var nameCandidates = [];

@@ -66,7 +66,7 @@ function makeFakeBlobClient() {
   assert.strictEqual(trips[2].adults, 5);
   assert.ok(trips.every(t => t.driver === '' && t.car === ''),
     'seed me driver/car invent nahi hona chahiye');
-  assert.ok(trips.every(t => t.status === 'Not assigned'));
+  assert.ok(trips.every(t => t.status === 'not_assigned'));
   /* Har trip apni private blob hai, sahi options ke saath */
   assert.strictEqual(fake.store.size, 4);
   for (const [pathname, entry] of fake.store) {
@@ -94,13 +94,15 @@ function makeFakeBlobClient() {
   assert.deepStrictEqual(trips.map(t => t.time), ['20:30', '21:00', '22:30']);
 
   /* Add: naya trip, unique id, list me time ke hisaab se sabse pehle */
-  const inserted = await backend.insertMany([{
+  const addResult = await backend.insertMany([{
     guest_name: 'Test Guest', contact: '9000000000', adults: 2, children: 0,
     pickup: 'Resort', drop_location: 'Pune', date: '2026-12-12',
     time: '18:45', train_time: '', driver: '', car: '',
-    status: 'Not assigned', notes: ''
+    status: 'not_assigned', notes: ''
   }]);
-  assert.strictEqual(inserted.length, 1);
+  assert.strictEqual(addResult.trips.length, 1);
+  assert.strictEqual(addResult.duplicateCount, 0);
+  const inserted = addResult.trips;
   const newId = inserted[0].id;
   assert.ok(newId && !String(newId).startsWith('seed-'), 'naya unique id');
   assert.ok(fake.store.has('trips/' + newId + '.json'), 'apni blob bani');
@@ -113,7 +115,7 @@ function makeFakeBlobClient() {
   const updated = await backend.update(newId, { driver: 'Ramesh', car: 'Innova' });
   assert.strictEqual(updated.driver, 'Ramesh');
   assert.strictEqual(updated.car, 'Innova');
-  assert.strictEqual(updated.status, 'Assigned', 'driver milte hi Assigned');
+  assert.strictEqual(updated.status, 'assigned', 'driver milte hi assigned');
   assert.strictEqual(updated.guest_name, 'Test Guest', 'merge me baaki fields bache');
   assert.strictEqual(updated.drop_location, 'Pune');
   assert.strictEqual(updated.created_at, inserted[0].created_at);
@@ -122,16 +124,84 @@ function makeFakeBlobClient() {
   assert.strictEqual(lastPut.options.allowOverwrite, true, 'update overwrite allowed');
   assert.strictEqual(fake.store.size, 5, 'update se nayi blob nahi bani');
 
-  /* Done mark, phir list me bhi wahi dikhe */
-  const done = await backend.update(newId, { status: 'Done' });
-  assert.strictEqual(done.status, 'Done');
-  assert.strictEqual(done.driver, 'Ramesh');
+  /* Status aage badhta hai: assigned -> en_route -> picked_up -> done.
+   * Beech me driver dobara assign karne se status peeche nahi jata. */
+  let step = await backend.update(newId, { status: 'en_route' });
+  assert.strictEqual(step.status, 'en_route');
+  step = await backend.update(newId, { driver: 'Suresh' });
+  assert.strictEqual(step.status, 'en_route', 'driver assign se status peeche nahi');
+  assert.strictEqual(step.driver, 'Suresh');
+  step = await backend.update(newId, { status: 'picked_up' });
+  assert.strictEqual(step.status, 'picked_up');
+  const done = await backend.update(newId, { status: 'done' });
+  assert.strictEqual(done.status, 'done');
+  assert.strictEqual(done.driver, 'Suresh');
   trips = await backend.list();
-  assert.strictEqual(trips.find(t => t.id === newId).status, 'Done');
+  assert.strictEqual(trips.find(t => t.id === newId).status, 'done');
+
+  /* Duplicate: seed trip ki exact copy (+91 wala number) save nahi hoti.
+   * Bulk me ek duplicate + ek nayi: sirf nayi save, duplicate report. */
+  const sizeBefore = fake.store.size;
+  const bulk = await backend.insertMany([
+    { guest_name: 'Magraj ji', contact: '+91 99749 63365', adults: 1, children: 0,
+      pickup: 'Resort', drop_location: 'Panvel', date: '2026-12-12',
+      time: '20:30', train_time: '', driver: '', car: '',
+      status: 'not_assigned', notes: '' },
+    { guest_name: 'Return Guest', contact: '9974963365', adults: 1, children: 0,
+      pickup: 'Panvel', drop_location: 'Resort', date: '2026-12-13',
+      time: '08:00', train_time: '', driver: '', car: '',
+      status: 'not_assigned', notes: '' }
+  ]);
+  assert.strictEqual(bulk.trips.length, 1, 'sirf nayi trip save hui');
+  assert.strictEqual(bulk.trips[0].guest_name, 'Return Guest',
+    'same number dusri date/route = alag trip, save hoti hai');
+  assert.strictEqual(bulk.duplicateCount, 1, 'ek duplicate report hua');
+  assert.strictEqual(bulk.duplicates[0].existingId, 'seed-1');
+  assert.strictEqual(fake.store.size, sizeBefore + 1, 'duplicate ki blob nahi bani');
+
+  /* 3 alag guest, same time/train/route, ek hi car/driver: teeno save */
+  const shared = await backend.insertMany([1, 2, 3].map(i => ({
+    guest_name: 'Shared Guest ' + i, contact: '910000000' + i,
+    adults: 1, children: 0, pickup: 'Resort', drop_location: 'Lonavala',
+    date: '2026-12-12', time: '21:00', train_time: '22:30',
+    driver: 'Ramesh', car: 'Innova', status: 'assigned', notes: ''
+  })));
+  assert.strictEqual(shared.trips.length, 3, 'teeno shared guest save hue');
+  assert.strictEqual(shared.duplicateCount, 0);
+  assert.strictEqual(fake.store.size, sizeBefore + 4);
+
+  /* Sirf duplicate bhejo to kuch save nahi, phir bhi error nahi
+   * (naam/route alag likha ho tab bhi same number+date+time duplicate) */
+  const onlyDup = await backend.insertMany([
+    { guest_name: 'Magraj Bhai', contact: '919974963365', adults: 1, children: 0,
+      pickup: 'Resort gate', drop_location: 'Panvel station', date: '2026-12-12',
+      time: '20:30', train_time: '', driver: '', car: '',
+      status: 'not_assigned', notes: '' }
+  ]);
+  assert.strictEqual(onlyDup.trips.length, 0);
+  assert.strictEqual(onlyDup.duplicateCount, 1);
+  assert.strictEqual(fake.store.size, sizeBefore + 4);
 
   /* Jo trip hai hi nahi, uska update null deta hai, kuch banta nahi */
   assert.strictEqual(await backend.update('nahi-hai', { driver: 'X' }), null);
-  assert.strictEqual(fake.store.size, 5);
+  assert.strictEqual(fake.store.size, sizeBefore + 4);
+
+  /* Purana display status ('Assigned') wala record canonical padha
+   * jata hai, aur update par bhi sahi rehta hai (live data compat). */
+  fake.store.set('trips/old-1.json', {
+    content: JSON.stringify({ id: 'old-1', guest_name: 'Purana Guest',
+      contact: '9000000002', adults: 1, children: 0, pickup: 'Resort',
+      drop_location: 'Thane', date: '2026-12-14', time: '10:00',
+      train_time: '', driver: 'Ramesh', car: '', status: 'Assigned',
+      notes: '', created_at: '2026-12-12T00:00:00.000Z',
+      updated_at: '2026-12-12T00:00:00.000Z' }),
+    options: { access: 'private' }
+  });
+  trips = await backend.list();
+  assert.strictEqual(trips.find(t => t.id === 'old-1').status, 'assigned',
+    'purana status canonical ho gaya');
+  const oldUpdated = await backend.update('old-1', { car: 'Innova' });
+  assert.strictEqual(oldUpdated.status, 'assigned');
 
   /* Delete kahin nahi hai: na backend me, na db exports me */
   for (const key of Object.keys(backend)) {
@@ -141,5 +211,5 @@ function makeFakeBlobClient() {
     assert.ok(!/delete|remove/i.test(key), 'db exports me delete nahi: ' + key);
   }
 
-  console.log('blob.test.js PASS — seed/add/list sorted/update merge sahi, delete band hai');
+  console.log('blob.test.js PASS — seed/add/dedupe/status/list sorted/update merge sahi, delete band hai');
 })().catch(err => { console.error(err); process.exit(1); });

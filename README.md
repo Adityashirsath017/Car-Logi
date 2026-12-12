@@ -9,12 +9,27 @@ nahi hai aur delete API bhi nahi hai. Har trip apni alag private blob hai
 overwrite nahi hota.
 
 Features:
+- Header me **live ghadi** (har second), **agli trip countdown**
+  ("Agli trip: Pushpak ji, 9:00 PM, 42 min me") aur notification bell.
+  List har 30 second me khud refresh hoti hai, dusro ki add ki trips
+  bina reload dikhti hain, hamesha time ke hisaab se sorted.
+- **Urgent alert:** jis trip me 15 minute ya kam bache hon (ya time
+  nikal gaya ho aur complete na ho) wo card **laal (red)** dikhta hai,
+  upar URGENT banner aata hai aur notification permission ho to phone
+  par notification bhi jata hai (har trip ke liye ek baar).
 - Date navigation (pichla/agla din, Aaj, date picker), trips time ke hisaab se
 - "Trip add karo" → 2 tab: **Text se add karo** (rough Hindi/Hinglish list
   paste karo, NLP parser khud trips bana deta hai) aur **Form bharo**
-- Driver/car availability: unassigned trip par free driver/car ke chips,
-  2 ghante ke andar dusri trip wala driver/car busy dikhta hai, tap = assign
-- Status: Not assigned / Assigned / Done / Cancelled, Edit, Done + undo
+- **Duplicate copy save nahi hoti:** same phone number + same date +
+  same time wali trip dobara add karne par skip report hoti hai.
+  Alag guest (alag number) same time/train/route, hatta ki same car
+  me bhi hamesha chalega. Same number par dusra time/date alag trip hai.
+- Driver/car availability chips: free, **shared** (usi time par ek aur
+  guest hai, ek car me 2-3 guest chal sakte hain) aur busy — teeno par
+  tap karke assign ho jata hai, assign kabhi roka nahi jata.
+- Status rang ke saath: Not assigned (amber) / Assigned (neela) /
+  **Gadi nikli** (sky) / **Pickup ho gaya** (baingani) / Complete
+  (hara) / Cancelled (grey). Card par ek-tap aage badhne ka button hai.
 - Pehli baar khaali storage par 4 purani trips seed ho jati hain
   (Magraj ji, Pushpak ji, Gaurav + 4, Shripal). Seed sirf tab hota hai jab
   ek bhi trip record na ho — existing data kabhi overwrite/delete nahi hota.
