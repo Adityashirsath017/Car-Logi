@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guest Car Logistics</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background:#f4f6f8; color:#17202a; }
+  header { background:#14532d; color:#fff; padding:14px 16px; position:sticky; top:0; z-index:5; }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:2px 0 0; font-size:13px; opacity:.85; }
+  main { max-width:640px; margin:0 auto; padding:12px 12px 96px; }
+  .datenav { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0 14px; }
+  .datenav button, .datenav input[type=date] { padding:9px 12px; border:1px solid #cbd5e1;
+    border-radius:10px; background:#fff; font-size:15px; }
+  .datenav .datelabel { font-weight:700; font-size:16px; margin-right:auto; }
+  .card { background:#fff; border-radius:14px; padding:14px; margin-bottom:12px;
+          box-shadow:0 1px 4px rgba(0,0,0,.08); border-left:6px solid #94a3b8; }
+  .card.assigned { border-left-color:#16a34a; }
+  .card.done { border-left-color:#2563eb; opacity:.75; }
+  .card.cancelled { border-left-color:#dc2626; opacity:.6; }
+  .timeblock { font-size:26px; font-weight:800; line-height:1.1; }
+  .guest { font-size:18px; font-weight:700; margin-top:2px; }
+  .row { margin-top:5px; font-size:15px; }
+  .muted { color:#64748b; font-size:13px; }
+  .badge { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px;
+           font-weight:700; background:#e2e8f0; }
+  .badge.warn { background:#fef3c7; color:#92400e; }
+  .badge.ok { background:#dcfce7; color:#166534; }
+  .badge.done { background:#dbeafe; color:#1e40af; }
+  .badge.cancel { background:#fee2e2; color:#991b1b; }
+  a.call { color:#14532d; font-weight:700; text-decoration:none; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .actions button { padding:8px 12px; border-radius:10px; border:1px solid #cbd5e1;
+                    background:#fff; font-size:14px; cursor:pointer; }
+  .actions button.primary { background:#14532d; color:#fff; border-color:#14532d; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; align-items:center; }
+  .chip { padding:6px 11px; border-radius:999px; border:1px solid #16a34a; color:#166534;
+          background:#f0fdf4; font-size:14px; cursor:pointer; }
+  .chip.busy { border-color:#cbd5e1; color:#94a3b8; background:#f8fafc; cursor:default;
+               text-decoration:line-through; }
+  .fab { position:fixed; left:50%; transform:translateX(-50%); bottom:18px; z-index:6;
+         background:#14532d; color:#fff; border:0; border-radius:999px;
+         padding:15px 26px; font-size:17px; font-weight:700;
+         box-shadow:0 4px 14px rgba(0,0,0,.25); cursor:pointer; }
+  dialog { border:0; border-radius:16px; padding:0; width:min(94vw, 560px);
+           max-height:92vh; overflow:auto; }
+  dialog::backdrop { background:rgba(0,0,0,.45); }
+  .dlgbody { padding:16px; }
+  .tabs { display:flex; gap:8px; margin-bottom:14px; }
+  .tabs button { flex:1; padding:11px; border-radius:10px; border:1px solid #cbd5e1;
+                 background:#f8fafc; font-size:15px; font-weight:700; cursor:pointer; }
+  .tabs button.active { background:#14532d; color:#fff; border-color:#14532d; }
+  label { display:block; font-size:13px; font-weight:700; color:#475569; margin:10px 0 4px; }
+  input, select, textarea { width:100%; padding:11px; border:1px solid #cbd5e1;
+    border-radius:10px; font-size:16px; background:#fff; }
+  textarea { min-height:170px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .dlgfoot { display:flex; gap:8px; margin-top:16px; }
+  .dlgfoot button { flex:1; padding:13px; border-radius:10px; font-size:16px;
+                    font-weight:700; cursor:pointer; border:1px solid #cbd5e1; background:#fff; }
+  .dlgfoot button.primary { background:#14532d; color:#fff; border-color:#14532d; }
+  .notice { background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46;
+            padding:10px 12px; border-radius:10px; margin-bottom:12px; font-size:14px; }
+  .empty { text-align:center; color:#64748b; padding:36px 10px; font-size:16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🚗 Guest Car Logistics</h1>
+  <p>Pickup / drop list — time ke hisaab se. Saara data save rehta hai, kuch delete nahi hota.</p>
+</header>
+<main>
+  <div id="notice"></div>
+  <div class="datenav">
+    <span class="datelabel" id="dateLabel"></span>
+    <button id="prevDay" aria-label="Pichla din">◀</button>
+    <button id="todayBtn">Aaj</button>
+    <button id="nextDay" aria-label="Agla din">▶</button>
+    <input type="date" id="datePicker" aria-label="Date chuno">
+  </div>
+  <div id="list"></div>
+</main>
+<button class="fab" id="addBtn">+ Trip add karo</button>
+
+<dialog id="tripDialog">
+  <div class="dlgbody">
+    <div class="tabs">
+      <button id="tabText" class="active">Text se add karo</button>
+      <button id="tabForm">Form bharo</button>
+    </div>
+
+    <section id="paneText">
+      <label for="roughText">Guest ki rough list yaha likho ya paste karo (Hindi / Hinglish / English)</label>
+      <textarea id="roughText" placeholder="Guest name - magraj ji&#10;Contact no - 9974963365&#10;Resort to panvel&#10;Time - 8:30 pm"></textarea>
+      <p class="muted">Ek saath kai guest bhi chalenge. Naam, number, pax, jagah, date, time, train time — sab khud samajh lega.</p>
+      <div class="dlgfoot">
+        <button data-close>Band karo</button>
+        <button class="primary" id="parseBtn">Padho aur trips banao</button>
+      </div>
+    </section>
+
+    <section id="paneForm" hidden>
+      <form id="tripForm">
+        <input type="hidden" id="f_id">
+        <label>Guest ka naam *</label><input id="f_guest_name" required>
+        <label>Contact number</label><input id="f_contact" inputmode="tel">
+        <div class="grid2">
+          <div><label>Adults</label><input id="f_adults" type="number" min="0" value="1"></div>
+          <div><label>Children</label><input id="f_children" type="number" min="0" value="0"></div>
+        </div>
+        <div class="grid2">
+          <div><label>Pickup kaha se</label><input id="f_pickup" placeholder="Resort"></div>
+          <div><label>Drop kaha</label><input id="f_drop_location" placeholder="Panvel"></div>
+        </div>
+        <div class="grid2">
+          <div><label>Date</label><input id="f_date" type="date"></div>
+          <div><label>Time</label><input id="f_time" type="time"></div>
+        </div>
+        <label>Train time (agar hai to)</label><input id="f_train_time" type="time">
+        <label>Notes</label><input id="f_notes">
+        <label>Status</label>
+        <select id="f_status">
+          <option>Not assigned</option><option>Assigned</option>
+          <option>Done</option><option>Cancelled</option>
+        </select>
+        <h3 style="margin:16px 0 0">Driver / Car assign karo</h3>
+        <label>Driver ka naam</label>
+        <input id="f_driver" list="driverList" placeholder="Driver chuno ya naya likho">
+        <datalist id="driverList"></datalist>
+        <div class="chips" id="formDriverChips"></div>
+        <label>Car (number / naam)</label>
+        <input id="f_car" list="carList" placeholder="Car chuno ya nayi likho">
+        <datalist id="carList"></datalist>
+        <div class="chips" id="formCarChips"></div>
+        <div class="dlgfoot">
+          <button type="button" data-close>Band karo</button>
+          <button type="submit" class="primary">Save karo</button>
+        </div>
+      </form>
+    </section>
+  </div>
+</dialog>
+
+<script src="parser.js"></script>
+<script src="logic.js"></script>
+<script>
+'use strict';
+var allTrips = [];
+var selectedDate = TripParser.todayStr();
+var editingId = null;
+
+function $(id) { return document.getElementById(id); }
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function fmtTime(t) {
+  if (!t) return '—';
+  var p = t.split(':'); var h = +p[0];
+  var ap = h >= 12 ? 'PM' : 'AM'; var h12 = h % 12 || 12;
+  return h12 + ':' + p[1] + ' ' + ap;
+}
+function fmtDate(ds) {
+  var d = new Date(ds + 'T00:00:00');
+  return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+}
+function shiftDate(ds, days) {
+  var d = new Date(ds + 'T00:00:00'); d.setDate(d.getDate() + days);
+  return TripParser.todayStr(d);
+}
+function notice(msg) {
+  $('notice').innerHTML = msg ? '<div class="notice">' + esc(msg) + '</div>' : '';
+  if (msg) setTimeout(function () { notice(''); }, 5000);
+}
+
+async function api(method, body) {
+  var res = await fetch('/api/trips', {
+    method: method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  var data = await res.json().catch(function () { return {}; });
+  if (!res.ok) throw new Error(data.error || 'Server error');
+  return data;
+}
+
+async function load() {
+  var data = await api('GET');
+  allTrips = TripLogic.sortTrips(data.trips || []);
+  render();
+}
+
+function statusBadge(t) {
+  if (t.status === 'Done') return '<span class="badge done">Done</span>';
+  if (t.status === 'Cancelled') return '<span class="badge cancel">Cancelled</span>';
+  if (t.driver && t.car) return '<span class="badge ok">Assigned</span>';
+  return '<span class="badge warn">assign nahi hua</span>';
+}
+
+function chipsHtml(trip, field, label) {
+  var a = TripLogic.availability(allTrips, trip, field);
+  if (!a.free.length && !a.busy.length) return '';
+  var html = '<div class="chips"><span class="muted">' + label + ':</span>';
+  a.free.forEach(function (name) {
+    html += '<button class="chip" data-assign="' + field + '" data-id="' + trip.id +
+            '" data-value="' + esc(name) + '">+ ' + esc(name) + '</button>';
+  });
+  a.busy.forEach(function (name) {
+    html += '<span class="chip busy" title="Is time par busy hai">' + esc(name) + ' (busy)</span>';
+  });
+  if (!a.free.length && a.busy.length) {
+    html += '<span class="muted">Is time par saare saved ' +
+            (field === 'driver' ? 'drivers' : 'cars') + ' busy hain</span>';
+  }
+  return html + '</div>';
+}
+
+function render() {
+  $('dateLabel').textContent = fmtDate(selectedDate);
+  $('datePicker').value = selectedDate;
+  var trips = allTrips.filter(function (t) { return t.date === selectedDate; });
+  if (!trips.length) {
+    $('list').innerHTML = '<div class="empty">Is date par koi trip nahi hai.<br>Niche "Trip add karo" se add karo.</div>';
+    return;
+  }
+  $('list').innerHTML = trips.map(function (t) {
+    var cls = t.status === 'Done' ? 'done' : t.status === 'Cancelled' ? 'cancelled'
+            : (t.driver ? 'assigned' : '');
+    var pax = t.adults + ' adults' + (t.children ? ', ' + t.children + ' children' : '');
+    var route = [t.pickup, t.drop_location].filter(Boolean).join(' → ') || 'Jagah nahi likhi';
+    var html = '<article class="card ' + cls + '">' +
+      '<div class="timeblock">' + fmtTime(t.time) + '</div>' +
+      '<div class="guest">' + esc(t.guest_name) + ' ' + statusBadge(t) + '</div>' +
+      '<div class="row">📍 ' + esc(route) + '</div>' +
+      '<div class="row">👥 ' + esc(pax) + '</div>';
+    if (t.contact) html += '<div class="row">📞 <a class="call" href="tel:' + esc(t.contact) + '">' + esc(t.contact) + '</a></div>';
+    if (t.train_time) html += '<div class="row">🚆 Train time: <b>' + fmtTime(t.train_time) + '</b></div>';
+    html += '<div class="row">🧑‍✈️ Driver: ' + (t.driver ? '<b>' + esc(t.driver) + '</b>' : '<span class="badge warn">assign nahi hua</span>') +
+            ' &nbsp; 🚗 Car: ' + (t.car ? '<b>' + esc(t.car) + '</b>' : '<span class="badge warn">assign nahi hui</span>') + '</div>';
+    if (t.notes) html += '<div class="row muted">' + esc(t.notes) + '</div>';
+    if (t.status !== 'Done' && t.status !== 'Cancelled') {
+      if (!t.driver) html += chipsHtml(t, 'driver', 'Free driver');
+      if (!t.car) html += chipsHtml(t, 'car', 'Free car');
+    }
+    html += '<div class="actions">' +
+      '<button data-edit="' + t.id + '">Edit / Assign</button>';
+    if (t.status === 'Done') {
+      html += '<button data-undone="' + t.id + '">Done hatao</button>';
+    } else if (t.status !== 'Cancelled') {
+      html += '<button class="primary" data-done="' + t.id + '">Done mark karo</button>' +
+              '<button data-cancel="' + t.id + '">Cancelled mark karo</button>';
+    }
+    return html + '</div></article>';
+  }).join('');
+}
+/* ---------- Dialog / tabs / form ---------- */
+var dialog = $('tripDialog');
+function showTab(which) {
+  $('tabText').classList.toggle('active', which === 'text');
+  $('tabForm').classList.toggle('active', which === 'form');
+  $('paneText').hidden = which !== 'text';
+  $('paneForm').hidden = which !== 'form';
+}
+$('tabText').onclick = function () { showTab('text'); };
+$('tabForm').onclick = function () { showTab('form'); refreshFormChips(); };
+document.querySelectorAll('[data-close]').forEach(function (b) {
+  b.onclick = function () { dialog.close(); };
+});
+
+function fillForm(t) {
+  t = t || {};
+  editingId = t.id || null;
+  $('f_id').value = t.id || '';
+  $('f_guest_name').value = t.guest_name || '';
+  $('f_contact').value = t.contact || '';
+  $('f_adults').value = t.adults == null ? 1 : t.adults;
+  $('f_children').value = t.children || 0;
+  $('f_pickup').value = t.pickup || '';
+  $('f_drop_location').value = t.drop_location || '';
+  $('f_date').value = t.date || selectedDate;
+  $('f_time').value = t.time || '';
+  $('f_train_time').value = t.train_time || '';
+  $('f_notes').value = t.notes || '';
+  $('f_status').value = t.status || 'Not assigned';
+  $('f_driver').value = t.driver || '';
+  $('f_car').value = t.car || '';
+  $('driverList').innerHTML = TripLogic.knownValues(allTrips, 'driver')
+    .map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
+  $('carList').innerHTML = TripLogic.knownValues(allTrips, 'car')
+    .map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
+  refreshFormChips();
+}
+
+function formChips(field, elId, inputId) {
+  var target = { id: editingId, date: $('f_date').value || selectedDate, time: $('f_time').value };
+  var a = TripLogic.availability(allTrips, target, field);
+  var el = $(elId);
+  if (!a.free.length && !a.busy.length) { el.innerHTML = ''; return; }
+  var html = '<span class="muted">' + (field === 'driver' ? 'Free driver' : 'Free car') + ':</span>';
+  a.free.forEach(function (name) {
+    html += '<button type="button" class="chip" data-formchip="' + inputId +
+            '" data-value="' + esc(name) + '">+ ' + esc(name) + '</button>';
+  });
+  a.busy.forEach(function (name) {
+    html += '<span class="chip busy">' + esc(name) + ' (busy)</span>';
+  });
+  if (!a.free.length && a.busy.length) {
+    html += '<span class="muted">Is time par saare saved ' +
+            (field === 'driver' ? 'drivers' : 'cars') + ' busy hain</span>';
+  }
+  el.innerHTML = html;
+}
+function refreshFormChips() {
+  formChips('driver', 'formDriverChips', 'f_driver');
+  formChips('car', 'formCarChips', 'f_car');
+}
+['f_date', 'f_time'].forEach(function (id) {
+  document.addEventListener('change', function (e) {
+    if (e.target.id === id) refreshFormChips();
+  });
+});
+
+$('addBtn').onclick = function () {
+  fillForm({ date: selectedDate });
+  $('roughText').value = '';
+  showTab('text');
+  dialog.showModal();
+};
+
+$('parseBtn').onclick = async function () {
+  var text = $('roughText').value.trim();
+  if (!text) { alert('Pehle guest ki list likho.'); return; }
+  var result = TripParser.parseTripText(text, { today: TripParser.todayStr() });
+  try {
+    if (result.complete.length) {
+      await api('POST', { trips: result.complete });
+      await load();
+      if (result.complete[0].date) selectedDate = result.complete[0].date;
+      render();
+      notice(result.complete.length + ' trip text se add ho gaye ✅');
+    }
+    if (result.incomplete.length) {
+      // Detail adhoori hai: form me bhara hua kholo, galat trip add mat karo.
+      fillForm(result.incomplete[0]);
+      showTab('form');
+      alert('Ek trip me kuch detail reh gayi hai. Form me bhar diya hai, pura karke Save karo.');
+      return;
+    }
+    dialog.close();
+  } catch (err) { alert(err.message); }
+};
+
+$('tripForm').onsubmit = async function (e) {
+  e.preventDefault();
+  var trip = {
+    guest_name: $('f_guest_name').value.trim(),
+    contact: $('f_contact').value.trim(),
+    adults: +$('f_adults').value || 1,
+    children: +$('f_children').value || 0,
+    pickup: $('f_pickup').value.trim(),
+    drop_location: $('f_drop_location').value.trim(),
+    date: $('f_date').value || selectedDate,
+    time: $('f_time').value,
+    train_time: $('f_train_time').value,
+    notes: $('f_notes').value.trim(),
+    status: $('f_status').value,
+    driver: $('f_driver').value.trim(),
+    car: $('f_car').value.trim()
+  };
+  if (trip.driver && trip.status === 'Not assigned') trip.status = 'Assigned';
+  try {
+    if (editingId) await api('PUT', Object.assign({ id: editingId }, trip));
+    else await api('POST', { trip: trip });
+    selectedDate = trip.date;
+    dialog.close();
+    await load();
+    notice('Trip save ho gayi ✅');
+  } catch (err) { alert(err.message); }
+};
+
+/* ---------- List actions (event delegation) ---------- */
+document.addEventListener('click', async function (e) {
+  var b = e.target.closest('button');
+  if (!b) return;
+  try {
+    if (b.dataset.assign) {
+      var patch = { id: b.dataset.id };
+      patch[b.dataset.assign] = b.dataset.value;
+      await api('PUT', patch);
+      await load();
+      notice((b.dataset.assign === 'driver' ? 'Driver' : 'Car') + ' assign ho gaya ✅');
+    } else if (b.dataset.formchip) {
+      $(b.dataset.formchip).value = b.dataset.value;
+    } else if (b.dataset.edit) {
+      var t = allTrips.find(function (x) { return String(x.id) === b.dataset.edit; });
+      fillForm(t); showTab('form'); dialog.showModal();
+    } else if (b.dataset.done) {
+      await api('PUT', { id: b.dataset.done, status: 'Done' }); await load();
+    } else if (b.dataset.undone) {
+      var t2 = allTrips.find(function (x) { return String(x.id) === b.dataset.undone; });
+      await api('PUT', { id: b.dataset.undone, status: t2 && t2.driver ? 'Assigned' : 'Not assigned' });
+      await load();
+    } else if (b.dataset.cancel) {
+      if (confirm('Trip Cancelled mark karun? Record history me rahega, delete nahi hoga.')) {
+        await api('PUT', { id: b.dataset.cancel, status: 'Cancelled' }); await load();
+      }
+    }
+  } catch (err) { alert(err.message); }
+});
+
+/* ---------- Date navigation ---------- */
+$('prevDay').onclick = function () { selectedDate = shiftDate(selectedDate, -1); render(); };
+$('nextDay').onclick = function () { selectedDate = shiftDate(selectedDate, 1); render(); };
+$('todayBtn').onclick = function () { selectedDate = TripParser.todayStr(); render(); };
+$('datePicker').onchange = function () { if (this.value) { selectedDate = this.value; render(); } };
+
+load().catch(function (err) {
+  $('list').innerHTML = '<div class="empty">Data load nahi hua: ' + esc(err.message) + '</div>';
+});
+</script>
+</body>
+</html>
