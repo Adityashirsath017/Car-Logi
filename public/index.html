@@ -115,9 +115,58 @@
             padding:10px 12px; border-radius:10px; margin-bottom:12px; font-size:14px; }
   .notice.warn { background:#fffbeb; border-color:#fde68a; color:#92400e; font-weight:700; }
   .empty { text-align:center; color:#64748b; padding:36px 10px; font-size:16px; }
+  /* Top progress bar: load/save ke time dikhta hai, idle par gayab.
+   * Silent auto-refresh par ye nahi dikhta. */
+  #topProgress { position:fixed; top:0; left:0; right:0; height:5px;
+                 z-index:50; overflow:hidden; display:none;
+                 background:rgba(20,83,45,.18); }
+  #topProgress.on { display:block; }
+  #topProgress .bar { height:100%; width:40%; border-radius:0 4px 4px 0;
+    background:linear-gradient(90deg,#16a34a,#4ade80);
+    animation:progressSlide 1.1s ease-in-out infinite; }
+  @keyframes progressSlide {
+    0% { transform:translateX(-110%); }
+    100% { transform:translateX(280%); }
+  }
+  .spinner { display:inline-block; width:15px; height:15px; flex-shrink:0;
+    border:3px solid rgba(128,128,128,.35); border-top-color:currentColor;
+    border-radius:50%; vertical-align:-3px; margin-right:7px;
+    animation:spin .7s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  button:disabled { opacity:.55; cursor:wait; }
+  .badge.saving { background:#dbeafe; color:#1e40af; }
+  .card.saving { opacity:.82; }
+  /* Toast: neeche chhota message, kaam roke bina khud gayab */
+  #toasts { position:fixed; left:50%; transform:translateX(-50%);
+    bottom:86px; z-index:60; width:min(94vw,560px);
+    display:flex; flex-direction:column; gap:8px; pointer-events:none; }
+  .toast { pointer-events:auto; display:flex; align-items:center; gap:10px;
+    padding:12px 14px; border-radius:12px; font-size:15px; font-weight:700;
+    color:#fff; background:#14532d; box-shadow:0 6px 20px rgba(0,0,0,.28);
+    animation:toastIn .25s ease-out; }
+  .toast.error { background:#b91c1c; }
+  .toast.warn { background:#92400e; }
+  .toast .tmsg { flex:1; }
+  .toast button { flex-shrink:0; padding:7px 12px; border-radius:8px;
+    border:1px solid rgba(255,255,255,.7); background:transparent; color:#fff;
+    font-size:14px; font-weight:800; cursor:pointer; }
+  @keyframes toastIn { from { opacity:0; transform:translateY(8px); } }
+  /* Skeleton: pehli load par khaali screen ki jagah */
+  .skeleton { background:#fff; border-radius:14px; padding:16px;
+    margin-bottom:12px; box-shadow:0 1px 4px rgba(0,0,0,.08); }
+  .skeleton .line { height:16px; border-radius:6px; margin-bottom:10px;
+    background:linear-gradient(90deg,#e2e8f0 25%,#f1f5f9 50%,#e2e8f0 75%);
+    background-size:200% 100%; animation:skeletonPulse 1.2s infinite; }
+  .skeleton .line.big { height:26px; width:45%; }
+  .skeleton .line.mid { width:70%; }
+  .skeleton .line.small { width:52%; margin-bottom:0; }
+  @keyframes skeletonPulse {
+    0% { background-position:200% 0; } 100% { background-position:-200% 0; }
+  }
 </style>
 </head>
 <body>
+<div id="topProgress" aria-hidden="true"><div class="bar"></div></div>
 <header>
   <div class="headrow">
     <div class="headmain">
@@ -146,9 +195,15 @@
     <button id="todayBtn">Aaj</button>
     <button id="nextDay" aria-label="Agla din">▶</button>
     <input type="date" id="datePicker" aria-label="Date chuno">
+    <button id="refreshBtn" aria-label="List refresh karo">↻ Refresh</button>
   </div>
-  <div id="list"></div>
+  <div id="list">
+    <div class="empty" style="padding:18px 10px 6px">⏳ Trips load ho rahi hain…</div>
+    <div class="skeleton"><div class="line big"></div><div class="line mid"></div><div class="line small"></div></div>
+    <div class="skeleton"><div class="line big"></div><div class="line mid"></div><div class="line small"></div></div>
+  </div>
 </main>
+<div id="toasts" aria-live="polite"></div>
 <button class="fab" id="addBtn">+ Trip add karo</button>
 
 <dialog id="tripDialog">
@@ -221,7 +276,7 @@
         <div class="chips" id="formCarChips"></div>
         <div class="dlgfoot">
           <button type="button" data-close>Band karo</button>
-          <button type="submit" class="primary">Save karo</button>
+          <button type="submit" class="primary" id="formSaveBtn">Save karo</button>
         </div>
       </form>
     </section>
@@ -237,6 +292,60 @@ var selectedDate = TripParser.todayStr();
 var editingId = null;
 var activeTab = 'trips'; /* 'trips' | 'complete' | 'cancelled' */
 var pendingPreview = null; /* bulk text parse ka preview, save se pehle */
+/* Loading feedback state: progress bar, save-in-progress guard
+ * (baar-baar click rokne ke liye), aur kis card ka patch chal raha hai. */
+var progressOps = 0;
+var savingOps = 0;
+var pendingPatchIds = new Set();
+var formSaving = false;
+var previewSaving = false;
+var loadInFlight = null;
+function beginProgress() {
+  progressOps++;
+  $('topProgress').classList.add('on');
+}
+function endProgress() {
+  progressOps = Math.max(0, progressOps - 1);
+  if (!progressOps) $('topProgress').classList.remove('on');
+}
+function toast(msg, type, actionLabel, actionFn) {
+  var box = $('toasts');
+  var el = document.createElement('div');
+  el.className = 'toast' + (type ? ' ' + type : '');
+  var span = document.createElement('span');
+  span.className = 'tmsg';
+  span.textContent = msg;
+  el.appendChild(span);
+  var timer = null;
+  function dismiss() {
+    if (timer) clearTimeout(timer);
+    if (el.parentNode) el.parentNode.removeChild(el);
+  }
+  if (actionLabel && actionFn) {
+    var btn = document.createElement('button');
+    btn.textContent = actionLabel;
+    btn.onclick = function () { dismiss(); actionFn(); };
+    el.appendChild(btn);
+  }
+  el.onclick = function (e) { if (e.target === el || e.target === span) dismiss(); };
+  box.appendChild(el);
+  timer = setTimeout(dismiss, actionFn ? 12000 : 4500);
+  return dismiss;
+}
+function setBtnBusy(btn, busy, busyText) {
+  if (!btn) return;
+  if (busy) {
+    if (btn.dataset.origHtml == null) btn.dataset.origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>' + esc(busyText || 'Save ho raha hai…');
+  } else {
+    btn.disabled = false;
+    if (btn.dataset.origHtml != null) {
+      btn.innerHTML = btn.dataset.origHtml;
+      delete btn.dataset.origHtml;
+    }
+  }
+}
 function duplicateMsg(duplicates) {
   var names = [];
   (duplicates || []).forEach(function (d) {
@@ -290,26 +399,49 @@ function countdownText(minutesUntil) {
 }
 
 async function api(method, body) {
-  var res = await fetch('/api/trips', {
-    method: method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
-    cache: 'no-store' /* purani cached list se status rang atka na rahe */
-  });
-  var data = await res.json().catch(function () { return {}; });
-  if (!res.ok) throw new Error(data.error || 'Server error');
-  return data;
+  var controller = ('AbortController' in window) ? new AbortController() : null;
+  var timer = controller
+    ? setTimeout(function () { controller.abort(); }, 30000) : null;
+  try {
+    var res = await fetch('/api/trips', {
+      method: method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+      cache: 'no-store', /* purani cached list se status rang atka na rahe */
+      signal: controller ? controller.signal : undefined
+    });
+    var data = await res.json().catch(function () { return {}; });
+    if (!res.ok) throw new Error(data.error || 'Server error');
+    return data;
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      throw new Error('Save nahi hua, network check karke dobara try karo.');
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 async function load(silent, preserveScroll) {
-  try {
-    var data = await api('GET');
-    allTrips = TripLogic.sortTrips(data.trips || []);
-    render(preserveScroll);
-  } catch (err) {
-    if (!silent) throw err;
-    /* Auto-refresh fail ho to purani list hi dikhti rahe. */
-  }
+  if (loadInFlight) return loadInFlight;
+  if (!silent) beginProgress();
+  loadInFlight = (async function () {
+    try {
+      var data = await api('GET');
+      /* Optimistic (abhi save ho rahi) trips refresh se gayab na hon. */
+      var optimistic = allTrips.filter(function (t) { return t._saving; });
+      allTrips = TripLogic.sortTrips((data.trips || []).concat(optimistic));
+      render(preserveScroll);
+    } catch (err) {
+      if (!silent) throw err;
+      /* Auto-refresh fail ho to purani list hi dikhti rahe. */
+    } finally {
+      loadInFlight = null;
+      if (!silent) endProgress();
+    }
+  })();
+  return loadInFlight;
 }
 
 /* Server se aayi taazi trip ko list me turant badal do, bina dobara
@@ -322,6 +454,16 @@ function replaceTrip(updated) {
   if (i >= 0) allTrips[i] = updated;
   else allTrips.push(updated);
   allTrips = TripLogic.sortTrips(allTrips);
+}
+/* Server response ki trips seedha local list me milao — save ke baad
+ * poori list dobara laane ki zaroorat nahi, isiliye save tez lagta hai. */
+function mergeTrips(savedTrips) {
+  (savedTrips || []).forEach(replaceTrip);
+}
+function removeLocalTrip(id) {
+  allTrips = allTrips.filter(function (x) {
+    return String(x.id) !== String(id);
+  });
 }
 
 /* ---------- Live clock, next trip, urgent banner, notifications ---------- */
@@ -440,20 +582,22 @@ function urgentBadge(t, now) {
 function chipsHtml(trip, field, label) {
   var a = TripLogic.availability(allTrips, trip, field);
   if (!a.free.length && !a.shared.length && !a.busy.length) return '';
+  var dis = (trip._saving || pendingPatchIds.has(String(trip.id)))
+    ? ' disabled' : '';
   var html = '<div class="chips"><span class="muted">' + label + ':</span>';
   a.free.forEach(function (name) {
-    html += '<button class="chip" data-assign="' + field + '" data-id="' + esc(String(trip.id)) +
+    html += '<button class="chip"' + dis + ' data-assign="' + field + '" data-id="' + esc(String(trip.id)) +
             '" data-value="' + esc(name) + '">+ ' + esc(name) + '</button>';
   });
   /* Shared ride: wahi driver/car isi time par ek aur guest ke saath hai.
    * Ek car me 2-3 guest chal sakte hain, assign kabhi roka nahi jata. */
   a.shared.forEach(function (name) {
-    html += '<button class="chip shared" data-assign="' + field + '" data-id="' + esc(String(trip.id)) +
+    html += '<button class="chip shared"' + dis + ' data-assign="' + field + '" data-id="' + esc(String(trip.id)) +
             '" data-value="' + esc(name) + '" title="Isi time par ek aur guest hai, shared chalega">+ ' +
             esc(name) + ' (shared)</button>';
   });
   a.busy.forEach(function (name) {
-    html += '<button class="chip busy" data-assign="' + field + '" data-id="' + esc(String(trip.id)) +
+    html += '<button class="chip busy"' + dis + ' data-assign="' + field + '" data-id="' + esc(String(trip.id)) +
             '" data-value="' + esc(name) + '" title="Paas ke time par trip hai">+ ' +
             esc(name) + ' (busy)</button>';
   });
@@ -495,11 +639,15 @@ function render(preserveScroll) {
     $('list').innerHTML = trips.map(function (t) {
       var key = TripLogic.statusKey(t.status);
       var u = TripLogic.urgency(t, now);
-      var cls = key + (u.level === 'urgent' || u.level === 'overdue' ? ' ' + u.level : '');
+      var isSaving = Boolean(t._saving) || pendingPatchIds.has(String(t.id));
+      var dis = isSaving ? ' disabled' : '';
+      var cls = key + (u.level === 'urgent' || u.level === 'overdue' ? ' ' + u.level : '') +
+        (isSaving ? ' saving' : '');
       var pax = t.adults + ' adults' + (t.children ? ', ' + t.children + ' children' : '');
       var html = '<article class="card ' + cls + '">' +
         '<div class="timeblock">' + fmtTime(t.time) + '</div>' +
-        '<div class="guest">' + esc(t.guest_name) + ' ' + statusBadge(t) + urgentBadge(t, now) + '</div>' +
+        '<div class="guest">' + esc(t.guest_name) + ' ' + statusBadge(t) + urgentBadge(t, now) +
+        (isSaving ? ' <span class="badge saving"><span class="spinner"></span>Save ho raha hai…</span>' : '') + '</div>' +
         '<div class="row">📍 ' + esc(routeOf(t)) + '</div>' +
         '<div class="row">👥 ' + esc(pax) + '</div>';
       if (t.contact) html += '<div class="row">📞 Guest: <a class="call" href="tel:' + esc(t.contact) + '">' + esc(t.contact) + '</a></div>';
@@ -526,18 +674,18 @@ function render(preserveScroll) {
         if (!t.car) html += chipsHtml(t, 'car', 'Car');
       }
       html += '<div class="actions">' +
-        '<button data-edit="' + esc(String(t.id)) + '">Edit / Assign</button>';
+        '<button' + dis + ' data-edit="' + esc(String(t.id)) + '">Edit / Assign</button>';
       var next = TripLogic.nextStatus(t.status);
       if (next) {
-        html += '<button class="go-' + next + '" data-progress="' + esc(String(t.id)) +
+        html += '<button' + dis + ' class="go-' + next + '" data-progress="' + esc(String(t.id)) +
                 '" data-next="' + next + '">' + PROGRESS_BUTTONS[next] + '</button>';
       }
       if (key === 'done' || key === 'cancelled') {
         /* Galti se complete/cancel ho gaya ho to wapas Trips me lao.
          * Record kabhi delete nahi hota. */
-        html += '<button data-restore="' + esc(String(t.id)) + '">↩ Wapas Trips me lao</button>';
+        html += '<button' + dis + ' data-restore="' + esc(String(t.id)) + '">↩ Wapas Trips me lao</button>';
       } else {
-        html += '<button data-cancel="' + esc(String(t.id)) + '">Cancelled mark karo</button>';
+        html += '<button' + dis + ' data-cancel="' + esc(String(t.id)) + '">Cancelled mark karo</button>';
       }
       return html + '</div></article>';
     }).join('');
@@ -707,14 +855,33 @@ function renderPreview() {
 
 $('previewBackBtn').onclick = function () { showTab('text'); };
 
-$('previewSaveBtn').onclick = async function () {
-  if (!pendingPreview) return;
+async function savePreview() {
+  if (!pendingPreview || previewSaving) return;
+  previewSaving = true;
+  savingOps++;
+  beginProgress();
+  var btn = $('previewSaveBtn');
+  setBtnBusy(btn, true, 'Save ho raha hai…');
+  $('previewBackBtn').disabled = true;
   var result = pendingPreview;
   var part = TripLogic.partitionDuplicates(allTrips, result.complete);
   var duplicateEntries = part.duplicates.slice();
   var duplicateCount = duplicateEntries.length;
   var savedCount = 0;
   var firstSavedDate = '';
+  /* Optimistic: fresh trips turant list me "Save ho raha hai" ke saath.
+   * Server confirm kare to asli record lag jayega, fail ho to hat jayengi. */
+  var tempIds = part.fresh.map(function (t, i) {
+    var tempId = 'temp-preview-' + Date.now() + '-' + i;
+    allTrips.push(Object.assign({}, t, { id: tempId, _saving: true }));
+    return tempId;
+  });
+  if (tempIds.length) {
+    allTrips = TripLogic.sortTrips(allTrips);
+    if (part.fresh[0]) selectedDate = part.fresh[0].date;
+    activeTab = 'trips';
+    render(true);
+  }
   try {
     if (part.fresh.length) {
       var data = await api('POST', { trips: part.fresh });
@@ -722,7 +889,8 @@ $('previewSaveBtn').onclick = async function () {
       duplicateEntries = duplicateEntries.concat(data.duplicates || []);
       duplicateCount += data.duplicateCount || 0;
       if (data.trips && data.trips[0]) firstSavedDate = data.trips[0].date;
-      await load(true, true);
+      tempIds.forEach(removeLocalTrip);
+      mergeTrips(data.trips); /* response merge, poori list refetch nahi */
     }
     var messages = [];
     if (savedCount) messages.push(savedCount + ' trips save ho gayi ✅');
@@ -737,6 +905,8 @@ $('previewSaveBtn').onclick = async function () {
         extra += ' Baaki ' + (result.incomplete.length - 1) +
           ' adhoori trips text me hi hain, ye save karke text dobara padh lena.';
       }
+      render(true);
+      if (savedCount) toast(savedCount + ' trips save ho gayi ✅');
       openParsedInForm(result.incomplete[0], extra);
       return;
     }
@@ -744,16 +914,33 @@ $('previewSaveBtn').onclick = async function () {
     activeTab = 'trips';
     if (firstSavedDate) selectedDate = firstSavedDate;
     render();
-    if (messages.length) notice(messages.join(' '), duplicateCount > 0, 9000);
-  } catch (err) { alert(err.message); }
-};
+    if (savedCount) toast('Save ho gaya ✓ ' + savedCount + ' trips save ho gayi.');
+    if (duplicateCount) {
+      toast(duplicateCount + ' duplicate skip hue. ' +
+        duplicateMsg(duplicateEntries), 'warn');
+    }
+  } catch (err) {
+    tempIds.forEach(removeLocalTrip);
+    render(true);
+    toast('Save nahi hua, network check karke dobara try karo.', 'error',
+      'Dobara try karo', function () { savePreview(); });
+  } finally {
+    previewSaving = false;
+    savingOps--;
+    endProgress();
+    setBtnBusy(btn, false);
+    $('previewBackBtn').disabled = false;
+    if (pendingPreview) renderPreview();
+  }
+}
+$('previewSaveBtn').onclick = savePreview;
 
 $('parseBtn').onclick = function () {
   var text = $('roughText').value.trim();
-  if (!text) { alert('Pehle guest ki list likho.'); return; }
+  if (!text) { toast('Pehle guest ki list likho.', 'warn'); return; }
   var result = TripParser.parseTripText(text, { today: TripParser.todayStr() });
   if (!result.trips.length) {
-    alert('Text se koi trip samajh nahi aayi. Naam, time aur jagah likh kar dobara try karo.');
+    toast('Text se koi trip samajh nahi aayi. Naam, time aur jagah likh kar dobara try karo.', 'warn');
     return;
   }
   if (result.trips.length === 1) {
@@ -769,6 +956,7 @@ $('parseBtn').onclick = function () {
 
 $('tripForm').onsubmit = async function (e) {
   e.preventDefault();
+  if (formSaving) return; /* baar-baar click par dobara save nahi */
   var trip = {
     guest_name: $('f_guest_name').value.trim(),
     contact: $('f_contact').value.trim(),
@@ -793,7 +981,8 @@ $('tripForm').onsubmit = async function (e) {
   if (!editingId) {
     var newDuplicates = TripLogic.partitionDuplicates(allTrips, [trip]).duplicates;
     if (newDuplicates.length) {
-      alert(duplicateMsg(newDuplicates));
+      formNotice(duplicateMsg(newDuplicates), true);
+      toast(duplicateMsg(newDuplicates), 'warn');
       return;
     }
   } else if (TripLogic.statusKey(trip.status) !== 'cancelled') {
@@ -809,21 +998,41 @@ $('tripForm').onsubmit = async function (e) {
       var conflict = TripLogic.findPhoneConflict(
         allTrips, trip.contact, editingId);
       if (conflict) {
-        alert(duplicateMsg([{ existingName: conflict.guest_name || '' }]));
+        var dupText = duplicateMsg([{ existingName: conflict.guest_name || '' }]);
+        formNotice(dupText, true);
+        toast(dupText, 'warn');
         return;
       }
     }
   }
+  formSaving = true;
+  savingOps++;
+  beginProgress();
+  var saveBtn = $('formSaveBtn');
+  setBtnBusy(saveBtn, true, 'Save ho raha hai…');
+  var tempId = null;
   try {
     var saved = null;
     if (editingId) {
       var putData = await api('PUT', Object.assign({ id: editingId }, trip));
       saved = putData.trip;
     } else {
+      /* Optimistic: nayi trip turant list me "Save ho raha hai" badge
+       * ke saath dikhegi. Fail/duplicate par hat jayegi. */
+      tempId = 'temp-form-' + Date.now();
+      allTrips.push(Object.assign({}, trip, { id: tempId, _saving: true }));
+      allTrips = TripLogic.sortTrips(allTrips);
+      selectedDate = trip.date;
+      activeTab = TripLogic.tabForStatus(trip.status);
+      render(true);
       var data = await api('POST', { trip: trip });
+      removeLocalTrip(tempId);
+      tempId = null;
       if (!(data.trips || []).length && data.duplicateCount) {
-        await load(true, true);
-        alert(data.message || duplicateMsg(data.duplicates));
+        render(true);
+        var dupMsg = data.message || duplicateMsg(data.duplicates);
+        formNotice(dupMsg, true);
+        toast(dupMsg, 'warn');
         return;
       }
       saved = (data.trips || [])[0] || null;
@@ -833,14 +1042,27 @@ $('tripForm').onsubmit = async function (e) {
     selectedDate = trip.date;
     dialog.close();
     formNotice('');
-    /* Server ki taazi trip turant list me lagao, rang/status sahi
-     * dikhega. Poori list dobara laane par bharosa nahi. */
+    /* Server ki taazi trip response se hi list me lagao, poori list
+     * dobara laane ki zaroorat nahi — save isiliye tez lagta hai. */
     replaceTrip(saved);
     render();
-    notice(TripLogic.statusKey(trip.status) === 'done'
-      ? 'Trip save ho gayi ✅ Complete tab me hai.'
-      : 'Trip save ho gayi ✅');
-  } catch (err) { alert(err.message); }
+    toast(TripLogic.statusKey(trip.status) === 'done'
+      ? 'Save ho gaya ✓ Trip Complete tab me hai.'
+      : 'Save ho gaya ✓');
+  } catch (err) {
+    if (tempId) { removeLocalTrip(tempId); render(true); }
+    toast('Save nahi hua, network check karke dobara try karo.', 'error',
+      'Dobara try karo', function () {
+        if (!dialog.open) dialog.showModal();
+        showTab('form');
+        $('tripForm').requestSubmit();
+      });
+  } finally {
+    formSaving = false;
+    savingOps--;
+    endProgress();
+    setBtnBusy(saveBtn, false);
+  }
 };
 
 /* ---------- List actions (event delegation) ----------
@@ -849,10 +1071,14 @@ $('tripForm').onsubmit = async function (e) {
  * Complete karte hi trip Trips tab se hatkar Complete tab me chali
  * jati hai, count badge bhi turant badhta hai. */
 async function optimisticPatch(id, patch, successMsg) {
+  if (pendingPatchIds.has(String(id))) return; /* dobara click ignore */
   var index = allTrips.findIndex(function (x) {
     return String(x.id) === String(id);
   });
   var before = index >= 0 ? Object.assign({}, allTrips[index]) : null;
+  pendingPatchIds.add(String(id));
+  savingOps++;
+  beginProgress();
   if (before) {
     var optimistic = Object.assign({}, before, patch);
     if (patch.driver !== undefined && patch.status === undefined) {
@@ -861,22 +1087,28 @@ async function optimisticPatch(id, patch, successMsg) {
     }
     allTrips[index] = optimistic;
     allTrips = TripLogic.sortTrips(allTrips);
-    render(true);
   }
+  render(true); /* rang turant + card par spinner badge, button disabled */
   try {
     var data = await api('PUT', Object.assign({ id: id }, patch));
     replaceTrip(data.trip);
-    render(true);
-    if (successMsg) notice(successMsg);
+    if (successMsg) toast(successMsg);
   } catch (err) {
     if (before) {
       var i = allTrips.findIndex(function (x) {
         return String(x.id) === String(id);
       });
-      if (i >= 0) allTrips[i] = before;
-      render(true);
+      if (i >= 0) allTrips[i] = before; /* rollback */
     }
-    throw err;
+    toast('Save nahi hua, network check karke dobara try karo.', 'error',
+      'Dobara try karo', function () {
+        optimisticPatch(id, patch, successMsg);
+      });
+  } finally {
+    pendingPatchIds.delete(String(id));
+    savingOps--;
+    endProgress();
+    render(true);
   }
 }
 
@@ -884,7 +1116,14 @@ document.addEventListener('click', async function (e) {
   var b = e.target.closest('button');
   if (!b) return;
   try {
-    if (b.dataset.listTab) {
+    if (b.dataset.retryLoad) {
+      setBtnBusy(b, true, 'Load ho raha hai…');
+      load().then(function () { checkNotifications(new Date()); })
+        .catch(function () {
+          setBtnBusy(b, false);
+          toast('Data load nahi hua, network check karke dobara try karo.', 'error');
+        });
+    } else if (b.dataset.listTab) {
       activeTab = b.dataset.listTab;
       render();
     } else if (b.dataset.jumpDate) {
@@ -930,7 +1169,9 @@ document.addEventListener('click', async function (e) {
           'Trip Cancelled tab me chali gayi.');
       }
     }
-  } catch (err) { alert(err.message); }
+  } catch (err) {
+    toast(err.message || 'Kuch galat ho gaya, dobara try karo.', 'error');
+  }
 });
 
 /* ---------- Date navigation ---------- */
@@ -938,6 +1179,21 @@ $('prevDay').onclick = function () { selectedDate = shiftDate(selectedDate, -1);
 $('nextDay').onclick = function () { selectedDate = shiftDate(selectedDate, 1); render(); };
 $('todayBtn').onclick = function () { selectedDate = TripParser.todayStr(); render(); };
 $('datePicker').onchange = function () { if (this.value) { selectedDate = this.value; render(); } };
+$('refreshBtn').onclick = async function () {
+  var btn = $('refreshBtn');
+  if (btn.disabled) return;
+  setBtnBusy(btn, true, 'Refresh ho raha hai…');
+  try {
+    await load(false, true); /* progress bar load() dikhata hai */
+    checkNotifications(new Date());
+    toast('List refresh ho gayi ✓');
+  } catch (err) {
+    toast('Refresh nahi hua, network check karke dobara try karo.', 'error',
+      'Dobara try karo', function () { $('refreshBtn').click(); });
+  } finally {
+    setBtnBusy(btn, false);
+  }
+};
 
 /* ---------- Live tick + auto-refresh ----------
  * Har second ghadi aur countdown; har 30 second urgency dobara aur
@@ -952,12 +1208,20 @@ setInterval(function () {
   if (now.getSeconds() % 30 === 0) render(true);
 }, 1000);
 setInterval(function () {
-  /* Auto-refresh selected tab/date/scroll nahi badalta. */
+  /* Auto-refresh silent hai: progress bar nahi dikhta, selected
+   * tab/date/scroll nahi badalta, aur save chal raha ho to skip —
+   * taaki optimistic card beech me na hile. */
+  if (savingOps > 0) return;
   load(true, true).then(function () { checkNotifications(new Date()); });
 }, 30000);
 
 load().then(function () { checkNotifications(new Date()); }).catch(function (err) {
-  $('list').innerHTML = '<div class="empty">Data load nahi hua: ' + esc(err.message) + '</div>';
+  $('list').innerHTML = '<div class="empty">Data load nahi hua: ' +
+    esc(err.message) + '<br><br>' +
+    '<button data-retry-load="1" style="padding:11px 20px;border-radius:10px;' +
+    'border:0;background:#14532d;color:#fff;font-size:15px;font-weight:700;' +
+    'cursor:pointer">Dobara try karo</button></div>';
+  toast('Data load nahi hua, network check karke dobara try karo.', 'error');
 });
 </script>
 </body>

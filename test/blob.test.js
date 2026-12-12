@@ -7,13 +7,16 @@
 const assert = require('assert');
 const db = require('../lib/db');
 
-function makeFakeBlobClient() {
+function makeFakeBlobClient(delayMs) {
   const store = new Map(); /* pathname -> { content, options } */
   const calls = { put: [], list: [], get: [] };
+  const wait = () => delayMs
+    ? new Promise(r => setTimeout(r, delayMs)) : Promise.resolve();
   return {
     store,
     calls,
     async put(pathname, body, options) {
+      await wait();
       calls.put.push({ pathname, options });
       if (store.has(pathname) && !options.allowOverwrite) {
         throw new Error('Blob already exists: ' + pathname);
@@ -22,6 +25,7 @@ function makeFakeBlobClient() {
       return { pathname, url: 'https://fake.blob/' + pathname };
     },
     async list(options = {}) {
+      await wait();
       calls.list.push(options);
       const prefix = options.prefix || '';
       const all = [...store.keys()].filter(p => p.startsWith(prefix)).sort();
@@ -37,6 +41,7 @@ function makeFakeBlobClient() {
       };
     },
     async get(pathname, options) {
+      await wait();
       calls.get.push({ pathname, options });
       const entry = store.get(pathname);
       if (!entry) return null;
@@ -76,18 +81,22 @@ function makeFakeBlobClient() {
     assert.strictEqual(entry.options.addRandomSuffix, false);
     assert.strictEqual(entry.options.allowOverwrite, false);
   }
-  /* Private reads hamesha access private + useCache false se */
-  assert.ok(fake.calls.get.length > 0);
-  assert.ok(fake.calls.get.every(c =>
-    c.options.access === 'private' && c.options.useCache === false));
-  /* Pagination chala: 4 blobs, page size 2 -> ek se zyada list call */
-  assert.ok(fake.calls.list.length > 1, 'cursor pagination use hona chahiye');
+  /* Seed wali list ek hi list call me ho gayi, blob reads ki zaroorat
+   * hi nahi padi (seed rows cache ho gayi). */
+  assert.strictEqual(fake.calls.list.length, 1, 'seed list ek hi baar');
+  assert.strictEqual(fake.calls.get.length, 0, 'seed par blob read nahi');
 
-  /* Dusra backend instance (naya server) dobara seed nahi karta */
+  /* Dusra backend instance (naya server) dobara seed nahi karta.
+   * Uska fresh read pagination (page size 2, 4 blobs) aur private
+   * reads (access private + useCache false) dono use karta hai. */
   const backend2 = db.createBlobBackend(fake);
   trips = await backend2.list();
   assert.strictEqual(trips.length, 4, 'dobara seed nahi hona chahiye');
   assert.strictEqual(fake.store.size, 4);
+  assert.ok(fake.calls.list.length > 2, 'cursor pagination use hona chahiye');
+  assert.ok(fake.calls.get.length > 0);
+  assert.ok(fake.calls.get.every(c =>
+    c.options.access === 'private' && c.options.useCache === false));
 
   /* Date filter */
   trips = await backend.list('2026-12-12');
@@ -213,12 +222,13 @@ function makeFakeBlobClient() {
       updated_at: '2026-12-12T00:00:00.000Z' }),
     options: { access: 'private' }
   });
-  trips = await backend.list();
+  const backend3 = db.createBlobBackend(fake);
+  trips = await backend3.list();
   assert.strictEqual(trips.find(t => t.id === 'old-1').status, 'assigned',
     'purana status canonical ho gaya');
   assert.strictEqual(trips.find(t => t.id === 'old-1').driver_contact, '',
     'purana record bina driver_contact ke khaali padha jata hai');
-  const oldUpdated = await backend.update('old-1',
+  const oldUpdated = await backend3.update('old-1',
     { car: 'Innova', driver_contact: '8369253742' });
   assert.strictEqual(oldUpdated.status, 'assigned');
   assert.strictEqual(oldUpdated.driver_contact, '8369253742');
@@ -260,6 +270,91 @@ function makeFakeBlobClient() {
   await assert.rejects(
     backend.update(cancelledOnly.trips[0].id, { status: 'not_assigned' }),
     err => err.code === 'DUPLICATE_PHONE');
+
+  /* ---------- Cache: list/write ke baad blob dobara nahi padhe jate ----------
+   * Alag fake + backend, taaki call counts saaf milein. */
+  const fakeC = makeFakeBlobClient();
+  const backendC = db.createBlobBackend(fakeC);
+  trips = await backendC.list();
+  assert.strictEqual(trips.length, 4);
+  const listCallsAfterSeed = fakeC.calls.list.length;
+  const getCallsAfterSeed = fakeC.calls.get.length;
+  trips = await backendC.list();
+  trips = await backendC.list('2026-12-12');
+  assert.strictEqual(fakeC.calls.list.length, listCallsAfterSeed,
+    'cache taaza hai to dobara list call nahi');
+  assert.strictEqual(fakeC.calls.get.length, getCallsAfterSeed,
+    'cache taaza hai to blob reads nahi');
+
+  /* Write ke turant baad list me nayi trip, bina fresh read ke */
+  const cacheAdd = await backendC.insertMany([{
+    guest_name: 'Cache Guest', contact: '9400000001', adults: 1, children: 0,
+    pickup: 'Resort', drop_location: 'Pune', date: '2026-12-12',
+    time: '19:00', train_time: '', driver: '', car: '',
+    status: 'not_assigned', notes: ''
+  }]);
+  assert.strictEqual(cacheAdd.trips.length, 1);
+  trips = await backendC.list();
+  assert.strictEqual(trips.length, 5, 'write ke baad list updated hai');
+  assert.ok(trips.some(t => t.guest_name === 'Cache Guest'));
+  assert.strictEqual(fakeC.calls.list.length, listCallsAfterSeed,
+    'write+list par fresh read nahi hua');
+
+  /* Save ke turant baad wahi number dobara: duplicate cache se pakda gaya */
+  const cacheDup = await backendC.insertMany([{
+    guest_name: 'Cache Guest Copy', contact: '+91 94000 00001', adults: 1,
+    children: 0, pickup: 'Pune', drop_location: 'Resort',
+    date: '2026-12-20', time: '10:00', train_time: '', driver: '', car: '',
+    status: 'not_assigned', notes: ''
+  }]);
+  assert.strictEqual(cacheDup.trips.length, 0, 'duplicate save nahi hua');
+  assert.strictEqual(cacheDup.duplicateCount, 1,
+    'save ke turant baad duplicate pakda gaya');
+  assert.strictEqual(fakeC.store.size, 5, 'duplicate ki blob nahi bani');
+
+  /* Update ke turant baad list me naya status, bina fresh read ke */
+  const cacheUpdated = await backendC.update(cacheAdd.trips[0].id,
+    { status: 'en_route', driver: 'Mahendra' });
+  assert.strictEqual(cacheUpdated.status, 'en_route');
+  trips = await backendC.list();
+  assert.strictEqual(
+    trips.find(t => t.id === cacheAdd.trips[0].id).status, 'en_route',
+    'update ke baad list me naya status hai');
+  assert.strictEqual(fakeC.calls.list.length, listCallsAfterSeed,
+    'update+list par bhi fresh read nahi hua');
+
+  /* TTL khatm hone par fresh read: dusre instance ki trip dikhti hai */
+  const fakeT = makeFakeBlobClient();
+  const backendT = db.createBlobBackend(fakeT, { cacheTtlMs: 30 });
+  trips = await backendT.list();
+  assert.strictEqual(trips.length, 4);
+  const otherInstance = db.createBlobBackend(fakeT);
+  await otherInstance.insertMany([{
+    guest_name: 'Dusra Instance Guest', contact: '9400000002', adults: 1,
+    children: 0, pickup: 'Resort', drop_location: 'Thane',
+    date: '2026-12-12', time: '18:00', train_time: '', driver: '', car: '',
+    status: 'not_assigned', notes: ''
+  }]);
+  trips = await backendT.list();
+  assert.strictEqual(trips.length, 4,
+    'TTL ke andar dusre instance ka write abhi nahi dikha (cache)');
+  await new Promise(r => setTimeout(r, 50));
+  trips = await backendT.list();
+  assert.strictEqual(trips.length, 5,
+    'TTL ke baad fresh read se dusre instance ki trip dikhi');
+
+  /* Parallel reads: har blob read par 60ms latency ho to bhi 4 trips
+   * ki list sequential (4 x 60 = 240ms+) se kahin tez aani chahiye. */
+  const fakeP = makeFakeBlobClient(60);
+  const seeder = db.createBlobBackend(fakeP);
+  await seeder.list(); /* seed likh do */
+  const reader = db.createBlobBackend(fakeP);
+  const started = Date.now();
+  trips = await reader.list();
+  const elapsed = Date.now() - started;
+  assert.strictEqual(trips.length, 4);
+  assert.ok(elapsed < 220,
+    'parallel list tez honi chahiye, lagi ' + elapsed + 'ms');
 
   /* Delete kahin nahi hai: na backend me, na db exports me */
   for (const key of Object.keys(backend)) {

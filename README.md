@@ -71,6 +71,20 @@ Backend is order me chuna jata hai (`lib/db.js`):
 3. Warna local JSON file store — sirf apne computer par testing ke liye.
    Production env vars me se koi bhi set ho to file store kabhi nahi chalta.
 
+## Speed + loading feedback
+
+- Blob trips parallel padhi jati hain (ek-ek karke nahi) aur server par
+  trip list ka 8-second in-memory cache hai. Har save/update cache ko
+  turant update karta hai, isliye save ke turant baad duplicate number
+  pakda jata hai aur list me nayi trip turant dikhti hai. Cache
+  per-instance hai: dusre instance ka write zyada se zyada 8 second
+  baad fresh read par dikhega.
+- UI me top progress bar, save button par spinner + "Save ho raha
+  hai…" (button disable, baar-baar click nahi chalega), optimistic
+  card, "Save ho gaya ✓" toast, fail par retry wala toast, aur pehli
+  load par skeleton. Silent auto-refresh (30s) bar nahi dikhata aur
+  save ke beech skip ho jata hai.
+
 ## Local chalana (testing)
 
 ```bash
