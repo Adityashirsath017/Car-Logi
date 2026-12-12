@@ -98,24 +98,39 @@ const trip = {
   time: '21:00', train_time: '22:30', driver: 'Mahendra',
   driver_contact: '8369253742', car: 'MH47 BY 8541 Desire'
 };
+/* WhatsApp message simple English me jata hai, Hinglish nahi */
 const driverMsg = L.buildDriverMessage(trip);
-assert.ok(driverMsg.includes('Namaste Mahendra ji, ek trip hai.'));
+assert.ok(driverMsg.includes('Hello Mahendra ji, you have a trip.'));
 assert.ok(driverMsg.includes('Guest: Pushpak ji'));
 assert.ok(driverMsg.includes('Mobile: +919036255910'));
 assert.ok(driverMsg.includes('Pickup: Resort'));
 assert.ok(driverMsg.includes('Drop: Lonavala'));
 assert.ok(driverMsg.includes('Date/Time: 12 Dec 2026, 9:00 PM'));
-assert.ok(driverMsg.includes('Pax: 2 Adult, 2 Bacche'));
+assert.ok(driverMsg.includes('Passengers: 2 Adults, 2 Children'));
 assert.ok(driverMsg.includes('Train: 10:30 PM'));
 assert.ok(driverMsg.includes('Car: MH47 BY 8541 Desire'));
+assert.ok(driverMsg.includes('Please reach on time.'));
 
 const customerMsg = L.buildCustomerMessage(trip);
-assert.ok(customerMsg.includes('Namaste Pushpak ji, aapki car book ho gayi hai.'));
+assert.ok(customerMsg.includes('Hello Pushpak ji, your car is booked.'));
 assert.ok(customerMsg.includes('Driver: Mahendra'));
 assert.ok(customerMsg.includes('Driver Mobile: 8369253742'));
 assert.ok(customerMsg.includes('Car No: MH47 BY 8541 Desire'));
-assert.ok(customerMsg.includes('Pickup: Resort, 12 Dec 2026 9:00 PM'));
+assert.ok(customerMsg.includes('Pickup: Resort'));
+assert.ok(customerMsg.includes('Date/Time: 12 Dec 2026, 9:00 PM'));
 assert.ok(customerMsg.includes('Drop: Lonavala'));
+assert.ok(customerMsg.includes('Please call the driver if you need anything.'));
+
+/* Purane Hinglish phrase message me kahin nahi bache */
+for (const msg of [driverMsg, customerMsg]) {
+  assert.ok(!msg.includes('ek trip hai'), 'Hinglish gaya: ek trip hai');
+  assert.ok(!msg.includes('aapki car book ho gayi hai'),
+    'Hinglish gaya: aapki car book ho gayi hai');
+  assert.ok(!msg.includes('Kripya'), 'Hinglish gaya: Kripya');
+  assert.ok(!msg.includes('Namaste'), 'Hinglish gaya: Namaste');
+  assert.ok(!msg.includes('Bacche'), 'Hinglish gaya: Bacche');
+  assert.ok(!msg.includes('ji ji'), 'double ji nahi');
+}
 
 /* Khaali field wali line message me nahi aati */
 const sparse = L.buildDriverMessage({
@@ -126,8 +141,10 @@ const sparse = L.buildDriverMessage({
 assert.ok(!sparse.includes('Pickup:'), 'khaali pickup line nahi');
 assert.ok(!sparse.includes('Train:'), 'khaali train line nahi');
 assert.ok(!sparse.includes('Car:'), 'khaali car line nahi');
-assert.ok(sparse.includes('Pax: 2 Adult'));
-assert.ok(!sparse.includes('Bacche'));
+assert.ok(sparse.includes('Passengers: 2 Adults'));
+assert.ok(!sparse.includes('Children'));
+assert.ok(sparse.startsWith('Hello ji, you have a trip.'),
+  'driver naam na ho to bhi English greeting');
 
 /* Number normalization + wa.me URL encoding */
 assert.strictEqual(L.waNumber('8369253742'), '918369253742');
@@ -135,10 +152,10 @@ assert.strictEqual(L.waNumber('+91 83692 53742'), '918369253742');
 assert.strictEqual(L.waNumber('08369253742'), '918369253742');
 assert.strictEqual(L.waNumber('12345'), null, 'galat number par null');
 assert.strictEqual(L.waNumber(''), null);
-const link = L.waLink('+91 83692 53742', 'Namaste ji, ek trip hai.\nGuest: A & B');
+const link = L.waLink('+91 83692 53742', 'Hello ji, you have a trip.\nGuest: A & B');
 assert.strictEqual(link,
   'https://wa.me/918369253742?text=' +
-  'Namaste%20ji%2C%20ek%20trip%20hai.%0AGuest%3A%20A%20%26%20B',
+  'Hello%20ji%2C%20you%20have%20a%20trip.%0AGuest%3A%20A%20%26%20B',
   'wa.me link sahi encode hua (newline, space, special char)');
 assert.strictEqual(L.waLink('123', 'hi'), null);
 

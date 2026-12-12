@@ -499,19 +499,22 @@
     var adults = parseInt(trip && trip.adults, 10) || 0;
     var children = parseInt(trip && trip.children, 10) || 0;
     var parts = [];
-    if (adults) parts.push(adults + ' Adult');
-    if (children) parts.push(children + ' Bacche');
+    if (adults) parts.push(adults + (adults === 1 ? ' Adult' : ' Adults'));
+    if (children) {
+      parts.push(children + (children === 1 ? ' Child' : ' Children'));
+    }
     return parts.join(', ');
   }
 
-  /* Driver ko bhejne wala message: customer ki detail. */
+  /* Driver ko bhejne wala message: customer ki detail, simple
+   * English me (owner ki requirement, Hinglish nahi). */
   function buildDriverMessage(trip) {
     trip = trip || {};
     var lines = [];
     var driver = cleanVal(trip.driver);
     lines.push(driver
-      ? 'Namaste ' + withJi(driver) + ', ek trip hai.'
-      : 'Namaste ji, ek trip hai.');
+      ? 'Hello ' + withJi(driver) + ', you have a trip.'
+      : 'Hello ji, you have a trip.');
     if (cleanVal(trip.guest_name)) lines.push('Guest: ' + cleanVal(trip.guest_name));
     if (cleanVal(trip.contact)) lines.push('Mobile: ' + cleanVal(trip.contact));
     if (cleanVal(trip.pickup)) lines.push('Pickup: ' + cleanVal(trip.pickup));
@@ -519,38 +522,37 @@
     var when = [fmtDateShort(trip.date), fmtTime12(trip.time)]
       .filter(Boolean).join(', ');
     if (when) lines.push('Date/Time: ' + when);
-    if (paxText(trip)) lines.push('Pax: ' + paxText(trip));
+    if (paxText(trip)) lines.push('Passengers: ' + paxText(trip));
     if (cleanVal(trip.train_time)) {
       lines.push('Train: ' + fmtTime12(trip.train_time));
     }
     if (cleanVal(trip.car)) lines.push('Car: ' + cleanVal(trip.car));
-    lines.push('Kripya time par pahunch jayein.');
+    lines.push('Please reach on time.');
     return lines.join('\n');
   }
 
-  /* Customer ko bhejne wala message: driver ki detail. */
+  /* Customer ko bhejne wala message: driver ki detail, simple
+   * English me (owner ki requirement, Hinglish nahi). */
   function buildCustomerMessage(trip) {
     trip = trip || {};
     var lines = [];
     var guest = cleanVal(trip.guest_name);
     lines.push(guest
-      ? 'Namaste ' + withJi(guest) + ', aapki car book ho gayi hai.'
-      : 'Namaste ji, aapki car book ho gayi hai.');
+      ? 'Hello ' + withJi(guest) + ', your car is booked.'
+      : 'Hello ji, your car is booked.');
     if (cleanVal(trip.driver)) lines.push('Driver: ' + cleanVal(trip.driver));
     if (cleanVal(trip.driver_contact)) {
       lines.push('Driver Mobile: ' + cleanVal(trip.driver_contact));
     }
     if (cleanVal(trip.car)) lines.push('Car No: ' + cleanVal(trip.car));
-    var pickupWhen = [fmtDateShort(trip.date), fmtTime12(trip.time)]
-      .filter(Boolean).join(' ');
-    if (cleanVal(trip.pickup) || pickupWhen) {
-      lines.push('Pickup: ' +
-        [cleanVal(trip.pickup), pickupWhen].filter(Boolean).join(', '));
-    }
+    if (cleanVal(trip.pickup)) lines.push('Pickup: ' + cleanVal(trip.pickup));
+    var when = [fmtDateShort(trip.date), fmtTime12(trip.time)]
+      .filter(Boolean).join(', ');
+    if (when) lines.push('Date/Time: ' + when);
     if (cleanVal(trip.drop_location)) {
       lines.push('Drop: ' + cleanVal(trip.drop_location));
     }
-    lines.push('Koi dikkat ho to driver ko call kar lein.');
+    lines.push('Please call the driver if you need anything.');
     return lines.join('\n');
   }
 
