@@ -22,6 +22,7 @@ async function req(method, body, qs = '') {
 (async () => {
   const env = { ...process.env, PORT: String(PORT), LOCAL_STORE_PATH: store };
   delete env.DATABASE_URL;
+  delete env.BLOB_READ_WRITE_TOKEN;
   const server = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'), env });
   try {
     await new Promise(r => setTimeout(r, 800));
