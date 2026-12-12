@@ -1,5 +1,6 @@
 /*
- * Local dev server only (Vercel runs api/trips.js + public/ by itself).
+ * Local dev server only (Vercel runs api/trips.js + api/drivers.js +
+ * public/ by itself).
  *   npm start          -> http://localhost:3000
  * Without DATABASE_URL it uses the local JSON file store (data/trips.json).
  */
@@ -8,6 +9,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const tripsHandler = require('./api/trips');
+const driversHandler = require('./api/drivers');
 
 const PUBLIC = path.join(__dirname, 'public');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
@@ -16,7 +18,10 @@ const PORT = process.env.PORT || 3000;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
 
-  if (url.pathname === '/api/trips') {
+  const apiHandler = url.pathname === '/api/trips' ? tripsHandler
+    : url.pathname === '/api/drivers' ? driversHandler
+    : null;
+  if (apiHandler) {
     let raw = '';
     req.on('data', c => { raw += c; });
     req.on('end', async () => {
@@ -24,7 +29,7 @@ const server = http.createServer((req, res) => {
       try { req.body = raw ? JSON.parse(raw) : {}; } catch (e) { req.body = {}; }
       res.status = code => { res.statusCode = code; return res; };
       res.json = obj => { res.end(JSON.stringify(obj)); };
-      await tripsHandler(req, res);
+      await apiHandler(req, res);
     });
     return;
   }

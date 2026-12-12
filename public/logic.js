@@ -295,6 +295,254 @@
     return { free: free, shared: shared, busy: busy };
   }
 
+  /* ---------------- Driver master list ----------------
+   * Driver/car ki master list: naam, contact, dusra (alt) contact,
+   * car, active. Assign karte time ek tap me teeno (naam, number,
+   * car) trip par lag jate hain. Driver kabhi delete nahi hota,
+   * active=false karne se wo assign list se hat jata hai par
+   * management list me rehta hai. */
+
+  function driverActive(driver) {
+    return Boolean(driver) && driver.active !== false &&
+      driver.active !== 'false' && driver.active !== 0;
+  }
+
+  function sortDrivers(drivers) {
+    return (drivers || []).slice().sort(function (a, b) {
+      var na = String(a.name || '').trim().toLowerCase();
+      var nb = String(b.name || '').trim().toLowerCase();
+      if (na !== nb) return na < nb ? -1 : 1;
+      var ca = normalizePhone(a.contact), cb = normalizePhone(b.contact);
+      return ca < cb ? -1 : ca > cb ? 1 : 0;
+    });
+  }
+
+  function activeDrivers(drivers) {
+    return sortDrivers((drivers || []).filter(driverActive));
+  }
+
+  /* Driver ke saare number (contact + alt_contact), normalized. */
+  function driverPhones(driver) {
+    if (!driver) return [];
+    return [normalizePhone(driver.contact), normalizePhone(driver.alt_contact)]
+      .filter(Boolean);
+  }
+
+  /* Naya/edit hota driver kisi dusre driver se number par takrata hai
+   * to wo dusra driver return karo. Contact aur alt_contact dono
+   * check hote hain, inactive driver bhi (record maujood hai).
+   * Apni khud ki entry excludeId se chhodi jati hai. */
+  function findDriverConflict(drivers, contact, altContact, excludeId) {
+    var phones = [normalizePhone(contact), normalizePhone(altContact)]
+      .filter(Boolean);
+    if (!phones.length) return null;
+    var list = drivers || [];
+    for (var i = 0; i < list.length; i++) {
+      var d = list[i];
+      if (excludeId != null && d.id != null &&
+          String(d.id) === String(excludeId)) continue;
+      var theirs = driverPhones(d);
+      for (var j = 0; j < phones.length; j++) {
+        if (theirs.indexOf(phones[j]) >= 0) return d;
+      }
+    }
+    return null;
+  }
+
+  /* Trip par laga driver master list ke is driver se milta hai ya
+   * nahi: number (contact/alt) ya naam (case-insensitive) ya car. */
+  function tripMatchesDriver(trip, driver) {
+    if (!trip || !driver) return false;
+    var tripPhone = normalizePhone(trip.driver_contact);
+    if (tripPhone && driverPhones(driver).indexOf(tripPhone) >= 0) return true;
+    var tripName = String(trip.driver || '').trim().toLowerCase();
+    var name = String(driver.name || '').trim().toLowerCase();
+    if (tripName && name && tripName === name) return true;
+    var tripCar = String(trip.car || '').trim().toLowerCase();
+    var car = String(driver.car || '').trim().toLowerCase();
+    return Boolean(tripCar && car && tripCar === car);
+  }
+
+  /*
+   * driverAvailability(drivers, trips, target)
+   *   target: {id?, date, time}
+   * Har ACTIVE driver ke liye { driver, state } naam ke order me.
+   * state: 'shared' wahi driver/car usi date+time par pehle se hai
+   * (2-3 guest ek car me chal sakte hain, assign allowed hai),
+   * 'busy' paas ke time (2 ghante ke andar, alag time) par trip hai,
+   * warna 'free'. Kisi bhi state me assign roka nahi jata, ye sirf
+   * jaankari hai. Inactive driver list me aata hi nahi.
+   */
+  function driverAvailability(drivers, trips, target) {
+    var targetMin = toMinutes(target && target.time);
+    return activeDrivers(drivers).map(function (driver) {
+      var isShared = false, isBusy = false;
+      (trips || []).forEach(function (t) {
+        if (t.id != null && target && target.id != null &&
+            String(t.id) === String(target.id)) return;
+        if (statusKey(t.status) === 'cancelled') return;
+        if (!tripMatchesDriver(t, driver)) return;
+        if (!target || t.date !== target.date) return;
+        var m = toMinutes(t.time);
+        if (m == null || targetMin == null) return;
+        if (m === targetMin) isShared = true;
+        else if (Math.abs(m - targetMin) < BUSY_WINDOW_MINUTES) isBusy = true;
+      });
+      return {
+        driver: driver,
+        state: isShared ? 'shared' : isBusy ? 'busy' : 'free'
+      };
+    });
+  }
+
+  /* Text se parse hue driver ko master list se milao: pehle number
+   * (contact/alt) se, phir naam se (sirf active driver). */
+  function matchMasterDriver(drivers, parsed) {
+    if (!parsed) return null;
+    var phone = normalizePhone(parsed.driver_contact);
+    var name = String(parsed.driver || '').trim().toLowerCase();
+    var list = activeDrivers(drivers);
+    if (phone) {
+      for (var i = 0; i < list.length; i++) {
+        if (driverPhones(list[i]).indexOf(phone) >= 0) return list[i];
+      }
+    }
+    if (name) {
+      for (var j = 0; j < list.length; j++) {
+        if (String(list[j].name || '').trim().toLowerCase() === name) {
+          return list[j];
+        }
+      }
+    }
+    return null;
+  }
+
+  /* Parse hue trip me master list se khaali driver detail bhar do:
+   * naam, number ya car jo khaali hai wahi bharta hai, text me likhi
+   * detail kabhi overwrite nahi hoti. Naya object return hota hai. */
+  function applyMasterDriver(trip, drivers) {
+    var out = Object.assign({}, trip);
+    var master = matchMasterDriver(drivers, out);
+    if (!master) return out;
+    if (!String(out.driver || '').trim()) out.driver = master.name || '';
+    if (!String(out.driver_contact || '').trim()) {
+      out.driver_contact = master.contact || '';
+    }
+    if (!String(out.car || '').trim()) out.car = master.car || '';
+    return out;
+  }
+
+  /* ---------------- WhatsApp share message ----------------
+   * Card se ek tap me WhatsApp khulta hai, message pehle se bhara
+   * hua: driver ko customer ki detail, customer ko driver ki detail.
+   * Khaali field wali line message me aati hi nahi. */
+
+  var MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  /* '2026-12-12' -> '12 Dec 2026' */
+  function fmtDateShort(dateStr) {
+    var m = String(dateStr == null ? '' : dateStr)
+      .match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return String(dateStr || '').trim();
+    return (+m[3]) + ' ' + MONTH_NAMES[(+m[2]) - 1] + ' ' + m[1];
+  }
+
+  /* '20:30' -> '8:30 PM' */
+  function fmtTime12(time) {
+    var m = String(time == null ? '' : time).trim()
+      .match(/^(\d{1,2}):(\d{2})/);
+    if (!m) return String(time || '').trim();
+    var h = +m[1];
+    var ap = h >= 12 ? 'PM' : 'AM';
+    return (h % 12 || 12) + ':' + m[2] + ' ' + ap;
+  }
+
+  /* wa.me ke liye number: '91' + 10 digit. +91/spaces/0 wala format
+   * chalega. Sahi 10 digit number na ho to null, taaki toota hua
+   * redirect na khule. */
+  function waNumber(contact) {
+    var digits = normalizePhone(contact);
+    return /^\d{10}$/.test(digits) ? '91' + digits : null;
+  }
+
+  function waLink(contact, message) {
+    var number = waNumber(contact);
+    if (!number) return null;
+    return 'https://wa.me/' + number + '?text=' +
+      encodeURIComponent(message || '');
+  }
+
+  function cleanVal(v) {
+    return String(v == null ? '' : v).trim();
+  }
+
+  /* 'Pushpak ji' par 'ji' dobara nahi lagta. */
+  function withJi(name) {
+    var n = cleanVal(name);
+    if (!n) return '';
+    return /(^|\s)ji$/i.test(n) ? n : n + ' ji';
+  }
+
+  function paxText(trip) {
+    var adults = parseInt(trip && trip.adults, 10) || 0;
+    var children = parseInt(trip && trip.children, 10) || 0;
+    var parts = [];
+    if (adults) parts.push(adults + ' Adult');
+    if (children) parts.push(children + ' Bacche');
+    return parts.join(', ');
+  }
+
+  /* Driver ko bhejne wala message: customer ki detail. */
+  function buildDriverMessage(trip) {
+    trip = trip || {};
+    var lines = [];
+    var driver = cleanVal(trip.driver);
+    lines.push(driver
+      ? 'Namaste ' + withJi(driver) + ', ek trip hai.'
+      : 'Namaste ji, ek trip hai.');
+    if (cleanVal(trip.guest_name)) lines.push('Guest: ' + cleanVal(trip.guest_name));
+    if (cleanVal(trip.contact)) lines.push('Mobile: ' + cleanVal(trip.contact));
+    if (cleanVal(trip.pickup)) lines.push('Pickup: ' + cleanVal(trip.pickup));
+    if (cleanVal(trip.drop_location)) lines.push('Drop: ' + cleanVal(trip.drop_location));
+    var when = [fmtDateShort(trip.date), fmtTime12(trip.time)]
+      .filter(Boolean).join(', ');
+    if (when) lines.push('Date/Time: ' + when);
+    if (paxText(trip)) lines.push('Pax: ' + paxText(trip));
+    if (cleanVal(trip.train_time)) {
+      lines.push('Train: ' + fmtTime12(trip.train_time));
+    }
+    if (cleanVal(trip.car)) lines.push('Car: ' + cleanVal(trip.car));
+    lines.push('Kripya time par pahunch jayein.');
+    return lines.join('\n');
+  }
+
+  /* Customer ko bhejne wala message: driver ki detail. */
+  function buildCustomerMessage(trip) {
+    trip = trip || {};
+    var lines = [];
+    var guest = cleanVal(trip.guest_name);
+    lines.push(guest
+      ? 'Namaste ' + withJi(guest) + ', aapki car book ho gayi hai.'
+      : 'Namaste ji, aapki car book ho gayi hai.');
+    if (cleanVal(trip.driver)) lines.push('Driver: ' + cleanVal(trip.driver));
+    if (cleanVal(trip.driver_contact)) {
+      lines.push('Driver Mobile: ' + cleanVal(trip.driver_contact));
+    }
+    if (cleanVal(trip.car)) lines.push('Car No: ' + cleanVal(trip.car));
+    var pickupWhen = [fmtDateShort(trip.date), fmtTime12(trip.time)]
+      .filter(Boolean).join(' ');
+    if (cleanVal(trip.pickup) || pickupWhen) {
+      lines.push('Pickup: ' +
+        [cleanVal(trip.pickup), pickupWhen].filter(Boolean).join(', '));
+    }
+    if (cleanVal(trip.drop_location)) {
+      lines.push('Drop: ' + cleanVal(trip.drop_location));
+    }
+    lines.push('Koi dikkat ho to driver ko call kar lein.');
+    return lines.join('\n');
+  }
+
   /* Hamesha date, phir time ke hisaab se. Same time par purani entry
    * pehle (created_at, phir id), taaki live refresh par order na hile. */
   function sortTrips(trips) {
@@ -335,6 +583,21 @@
     tripDateTime: tripDateTime,
     urgency: urgency,
     urgentTrips: urgentTrips,
-    nextTrip: nextTrip
+    nextTrip: nextTrip,
+    driverActive: driverActive,
+    sortDrivers: sortDrivers,
+    activeDrivers: activeDrivers,
+    driverPhones: driverPhones,
+    findDriverConflict: findDriverConflict,
+    tripMatchesDriver: tripMatchesDriver,
+    driverAvailability: driverAvailability,
+    matchMasterDriver: matchMasterDriver,
+    applyMasterDriver: applyMasterDriver,
+    fmtDateShort: fmtDateShort,
+    fmtTime12: fmtTime12,
+    waNumber: waNumber,
+    waLink: waLink,
+    buildDriverMessage: buildDriverMessage,
+    buildCustomerMessage: buildCustomerMessage
   };
 });

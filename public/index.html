@@ -42,13 +42,25 @@
   .card.done { border-left-color:#16a34a; background:#dcfce7; }
   .card.cancelled { border-left-color:#94a3b8; background:#f1f5f9; opacity:.75; }
   .listtabs { display:flex; gap:8px; margin:4px 0 12px; }
-  .listtabs button { flex:1; padding:12px 6px; border-radius:12px; font-size:16px;
+  .listtabs button { flex:1; padding:12px 3px; border-radius:12px; font-size:14px;
     font-weight:800; cursor:pointer; border:2px solid #cbd5e1; background:#fff; color:#334155; }
   .listtabs button .count { display:inline-block; min-width:24px; padding:1px 7px;
     margin-left:5px; border-radius:999px; background:#e2e8f0; color:#334155; font-size:14px; }
   .listtabs button.active[data-list-tab="trips"] { background:#14532d; border-color:#14532d; color:#fff; }
   .listtabs button.active[data-list-tab="complete"] { background:#16a34a; border-color:#16a34a; color:#fff; }
   .listtabs button.active[data-list-tab="cancelled"] { background:#64748b; border-color:#64748b; color:#fff; }
+  .listtabs button.active[data-list-tab="drivers"] { background:#7c3aed; border-color:#7c3aed; color:#fff; }
+  .chip.selected { background:#14532d; border-color:#14532d; color:#fff; font-weight:800; }
+  .chip { text-align:left; }
+  .actions button.share { background:#25d366; border-color:#1da851; color:#06351a; }
+  .actions button.copybtn { background:#f0fdf4; border-color:#86efac; color:#166534; }
+  .drivercard { border-left-color:#7c3aed; }
+  .drivercard.inactive { opacity:.65; border-left-color:#94a3b8; background:#f8fafc; }
+  .badge.active-driver { background:#ede9fe; color:#5b21b6; }
+  .badge.inactive-driver { background:#e2e8f0; color:#475569; }
+  .driverform { background:#fff; border-radius:14px; padding:14px; margin-bottom:12px;
+    box-shadow:0 1px 4px rgba(0,0,0,.08); border-left:6px solid #7c3aed; }
+  .driverform h3 { margin:0 0 4px; font-size:17px; }
   .listtabs button.active .count { background:rgba(255,255,255,.28); color:#fff; }
   .exportrow { margin:0 0 12px; }
   .exportrow button { width:100%; padding:13px 10px; border-radius:12px;
@@ -192,11 +204,12 @@
     <button data-list-tab="trips" class="active">Trips<span class="count" id="countTrips">0</span></button>
     <button data-list-tab="complete">Complete<span class="count" id="countComplete">0</span></button>
     <button data-list-tab="cancelled">Cancelled<span class="count" id="countCancelled">0</span></button>
+    <button data-list-tab="drivers">Drivers<span class="count" id="countDrivers">0</span></button>
   </div>
-  <div class="exportrow">
+  <div class="exportrow" id="exportRow">
     <button id="exportPdfBtn">📄 Upcoming bookings PDF</button>
   </div>
-  <div class="datenav">
+  <div class="datenav" id="dateNav">
     <span class="datelabel" id="dateLabel"></span>
     <button id="prevDay" aria-label="Pichla din">◀</button>
     <button id="todayBtn">Aaj</button>
@@ -270,6 +283,10 @@
           <option value="cancelled">Cancelled</option>
         </select>
         <h3 style="margin:16px 0 0">Driver / Car assign karo</h3>
+        <label>List se driver chuno (ek tap me naam, number, car bhar jayega)</label>
+        <select id="f_driver_select">
+          <option value="">— Driver list se chuno, ya neeche haath se likho —</option>
+        </select>
         <label>Driver ka naam</label>
         <input id="f_driver" list="driverList" placeholder="Driver chuno ya naya likho">
         <datalist id="driverList"></datalist>
@@ -296,9 +313,11 @@
 <script>
 'use strict';
 var allTrips = [];
+var allDrivers = []; /* driver/car master list */
 var selectedDate = TripParser.todayStr();
 var editingId = null;
-var activeTab = 'trips'; /* 'trips' | 'complete' | 'cancelled' */
+var editingDriverId = null;
+var activeTab = 'trips'; /* 'trips' | 'complete' | 'cancelled' | 'drivers' */
 var pendingPreview = null; /* bulk text parse ka preview, save se pehle */
 /* Loading feedback state: progress bar, save-in-progress guard
  * (baar-baar click rokne ke liye), aur kis card ka patch chal raha hai. */
@@ -406,12 +425,12 @@ function countdownText(minutesUntil) {
   return d + ' din' + (h % 24 ? ' ' + (h % 24) + ' ghante' : '');
 }
 
-async function api(method, body) {
+async function api(method, body, path) {
   var controller = ('AbortController' in window) ? new AbortController() : null;
   var timer = controller
     ? setTimeout(function () { controller.abort(); }, 30000) : null;
   try {
-    var res = await fetch('/api/trips', {
+    var res = await fetch(path || '/api/trips', {
       method: method,
       headers: { 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
@@ -436,7 +455,16 @@ async function load(silent, preserveScroll) {
   if (!silent) beginProgress();
   loadInFlight = (async function () {
     try {
-      var data = await api('GET');
+      /* Trips aur driver master list ek saath. Driver list fail ho
+       * jaye to purani list hi chalti rahe, trips rukni nahi chahiye. */
+      var results = await Promise.all([
+        api('GET'),
+        api('GET', null, '/api/drivers').catch(function () { return null; })
+      ]);
+      var data = results[0];
+      if (results[1] && Array.isArray(results[1].drivers)) {
+        allDrivers = TripLogic.sortDrivers(results[1].drivers);
+      }
       /* Optimistic (abhi save ho rahi) trips refresh se gayab na hon. */
       var optimistic = allTrips.filter(function (t) { return t._saving; });
       allTrips = TripLogic.sortTrips((data.trips || []).concat(optimistic));
@@ -587,6 +615,34 @@ function urgentBadge(t, now) {
   return '';
 }
 
+/* Driver master list se ek-tap assign: chip par naam, car aur number
+ * teeno dikhte hain, availability (free/shared/busy) ke saath. Tap
+ * karte hi naam + number + car teeno trip par save ho jate hain.
+ * Shared/busy par bhi assign kabhi roka nahi jata. */
+function driverLabel(d) {
+  return [d.name, d.car, d.contact].filter(Boolean).join(' · ');
+}
+function masterDriverChipsHtml(trip) {
+  var avail = TripLogic.driverAvailability(allDrivers, allTrips, trip);
+  if (!avail.length) return '';
+  var dis = (trip._saving || pendingPatchIds.has(String(trip.id)))
+    ? ' disabled' : '';
+  var html = '<div class="chips"><span class="muted">Driver select karo:</span>';
+  avail.forEach(function (entry) {
+    var d = entry.driver;
+    var selected = TripLogic.tripMatchesDriver(trip, d) &&
+      (trip.driver || trip.driver_contact || trip.car);
+    var suffix = entry.state === 'shared' ? ' (shared)'
+      : entry.state === 'busy' ? ' (busy)' : '';
+    html += '<button class="chip' +
+      (selected ? ' selected' : entry.state !== 'free' ? ' ' + entry.state : '') +
+      '"' + dis + ' data-assign-driver="' + esc(String(d.id)) +
+      '" data-id="' + esc(String(trip.id)) + '">' +
+      (selected ? '✓ ' : '+ ') + esc(driverLabel(d)) + suffix + '</button>';
+  });
+  return html + '</div>';
+}
+
 function chipsHtml(trip, field, label) {
   var a = TripLogic.availability(allTrips, trip, field);
   if (!a.free.length && !a.shared.length && !a.busy.length) return '';
@@ -618,6 +674,166 @@ var PROGRESS_BUTTONS = {
   done: '✅ Complete'
 };
 
+/* ---------- Drivers tab: master list manage karo ----------
+ * Naya driver add, purana edit, band (inactive) / chalu (active).
+ * Driver delete nahi hota; inactive driver assign list me nahi
+ * aata par yaha hamesha dikhta hai. */
+var driverSaving = false;
+var pendingDriverIds = new Set();
+
+function renderDrivers() {
+  /* Auto-refresh par aadha bhara form na ude: maujooda values bacha lo. */
+  var keep = {};
+  ['d_name', 'd_contact', 'd_alt_contact', 'd_car'].forEach(function (id) {
+    var el = $(id);
+    if (el) keep[id] = el.value;
+  });
+  var editing = editingDriverId != null
+    ? allDrivers.find(function (d) {
+        return String(d.id) === String(editingDriverId);
+      }) : null;
+  var formVals = editing && !keep.d_name && !keep.d_contact
+    ? { d_name: editing.name || '', d_contact: editing.contact || '',
+        d_alt_contact: editing.alt_contact || '', d_car: editing.car || '' }
+    : keep;
+  var html = '<section class="driverform"><h3>' +
+    (editing ? '✏️ Driver edit karo: ' + esc(editing.name) : '➕ Naya driver add karo') +
+    '</h3><p class="muted" style="margin:0">Naam, number aur car save kar do, phir har trip par ek tap me assign ho jayega.</p>' +
+    '<label>Driver ka naam *</label><input id="d_name" value="' + esc(formVals.d_name || '') + '" placeholder="Jaise Mahendra">' +
+    '<div class="grid2"><div><label>Mobile number *</label><input id="d_contact" inputmode="tel" value="' + esc(formVals.d_contact || '') + '" placeholder="10 digit number"></div>' +
+    '<div><label>Dusra number (agar hai to)</label><input id="d_alt_contact" inputmode="tel" value="' + esc(formVals.d_alt_contact || '') + '"></div></div>' +
+    '<label>Car (number / naam)</label><input id="d_car" value="' + esc(formVals.d_car || '') + '" placeholder="Jaise MH47 BY 8541 Desire">' +
+    '<div class="dlgfoot"><button data-driver-cancel-edit' +
+    (editing ? '' : ' hidden') + '>Edit band karo</button>' +
+    '<button class="primary" id="driverSaveBtn" data-driver-save>' +
+    (editing ? 'Driver save karo' : 'Driver add karo') + '</button></div></section>';
+
+  var drivers = TripLogic.sortDrivers(allDrivers);
+  if (!drivers.length) {
+    html += '<div class="empty">Abhi koi driver save nahi hai.<br>Upar form se pehla driver add karo.</div>';
+  } else {
+    html += drivers.map(function (d) {
+      var active = TripLogic.driverActive(d);
+      var busy = pendingDriverIds.has(String(d.id)) || driverSaving;
+      var dis = busy ? ' disabled' : '';
+      var out = '<article class="card drivercard' + (active ? '' : ' inactive') + '">' +
+        '<div class="guest">🧑‍✈️ ' + esc(d.name || 'Naam nahi') + ' ' +
+        (active
+          ? '<span class="badge active-driver">Active</span>'
+          : '<span class="badge inactive-driver">Band (inactive)</span>') + '</div>';
+      if (d.car) out += '<div class="assignrow">🚗 Car: <b>' + esc(d.car) + '</b></div>';
+      if (d.contact) {
+        out += '<div class="row">📞 <a class="call" href="tel:' + esc(d.contact) + '">' + esc(d.contact) + '</a></div>';
+      }
+      if (d.alt_contact) {
+        out += '<div class="row">📞 Dusra: <a class="call" href="tel:' + esc(d.alt_contact) + '">' + esc(d.alt_contact) + '</a></div>';
+      }
+      out += '<div class="actions">' +
+        '<button' + dis + ' data-driver-edit="' + esc(String(d.id)) + '">Edit karo</button>' +
+        '<button' + dis + ' data-driver-toggle="' + esc(String(d.id)) + '">' +
+        (active ? 'Band karo (inactive)' : 'Chalu karo (active)') + '</button>' +
+        '</div></article>';
+      return out;
+    }).join('');
+  }
+  $('list').innerHTML = html;
+}
+
+function mergeDriver(saved) {
+  if (!saved) return;
+  var i = allDrivers.findIndex(function (d) {
+    return String(d.id) === String(saved.id);
+  });
+  if (i >= 0) allDrivers[i] = saved;
+  else allDrivers.push(saved);
+  allDrivers = TripLogic.sortDrivers(allDrivers);
+}
+
+async function saveDriverFromForm() {
+  if (driverSaving) return;
+  var driver = {
+    name: $('d_name').value.trim(),
+    contact: $('d_contact').value.trim(),
+    alt_contact: $('d_alt_contact').value.trim(),
+    car: $('d_car').value.trim()
+  };
+  if (!driver.name && !driver.contact) {
+    toast('Driver ka naam ya number likho.', 'warn');
+    return;
+  }
+  /* Duplicate number yahin rok do, server bhi wahi check karta hai. */
+  var conflict = TripLogic.findDriverConflict(
+    allDrivers, driver.contact, driver.alt_contact, editingDriverId);
+  if (conflict) {
+    toast('Ye driver number pehle se save hai (' + conflict.name +
+      '), duplicate save nahi kiya.', 'warn');
+    return;
+  }
+  driverSaving = true;
+  savingOps++;
+  beginProgress();
+  setBtnBusy($('driverSaveBtn'), true, 'Save ho raha hai…');
+  try {
+    var data;
+    if (editingDriverId != null) {
+      data = await api('PUT',
+        Object.assign({ id: editingDriverId }, driver), '/api/drivers');
+      mergeDriver(data.driver);
+      editingDriverId = null;
+      toast('Driver save ho gaya ✓');
+    } else {
+      data = await api('POST', { driver: driver }, '/api/drivers');
+      if (data.duplicate) {
+        toast(data.message || 'Ye driver number pehle se save hai, duplicate save nahi kiya.', 'warn');
+        return;
+      }
+      mergeDriver(data.driver);
+      toast('Driver add ho gaya ✓ Ab trip par ek tap me assign hoga.');
+    }
+    /* Form khaali karke list taazi dikhao. */
+    ['d_name', 'd_contact', 'd_alt_contact', 'd_car'].forEach(function (id) {
+      if ($(id)) $(id).value = '';
+    });
+    render(true);
+  } catch (err) {
+    toast(err.message && err.message.indexOf('pehle se save') >= 0
+      ? err.message
+      : 'Driver save nahi hua, network check karke dobara try karo.', 'error');
+  } finally {
+    driverSaving = false;
+    savingOps--;
+    endProgress();
+    render(true);
+  }
+}
+
+async function toggleDriverActive(id) {
+  if (pendingDriverIds.has(String(id))) return;
+  var driver = allDrivers.find(function (d) {
+    return String(d.id) === String(id);
+  });
+  if (!driver) return;
+  var nextActive = !TripLogic.driverActive(driver);
+  pendingDriverIds.add(String(id));
+  savingOps++;
+  beginProgress();
+  render(true);
+  try {
+    var data = await api('PUT', { id: id, active: nextActive }, '/api/drivers');
+    mergeDriver(data.driver);
+    toast(nextActive
+      ? driver.name + ' chalu (active) ho gaya ✓'
+      : driver.name + ' band (inactive) ho gaya. Assign list me nahi aayega, record safe hai.');
+  } catch (err) {
+    toast('Save nahi hua, network check karke dobara try karo.', 'error');
+  } finally {
+    pendingDriverIds.delete(String(id));
+    savingOps--;
+    endProgress();
+    render(true);
+  }
+}
+
 function render(preserveScroll) {
   var scrollY = preserveScroll ? window.scrollY : null;
   var now = new Date();
@@ -631,9 +847,18 @@ function render(preserveScroll) {
   $('countTrips').textContent = counts.trips;
   $('countComplete').textContent = counts.complete;
   $('countCancelled').textContent = counts.cancelled;
+  $('countDrivers').textContent = TripLogic.activeDrivers(allDrivers).length;
   document.querySelectorAll('[data-list-tab]').forEach(function (b) {
     b.classList.toggle('active', b.dataset.listTab === activeTab);
   });
+  /* Drivers tab par date/PDF ka kaam nahi hai. */
+  $('dateNav').style.display = activeTab === 'drivers' ? 'none' : '';
+  $('exportRow').style.display = activeTab === 'drivers' ? 'none' : '';
+  if (activeTab === 'drivers') {
+    renderDrivers();
+    if (scrollY != null) window.scrollTo(0, scrollY);
+    return;
+  }
 
   var trips = TripLogic.tripsForTab(allTrips, activeTab, selectedDate);
   if (!trips.length) {
@@ -678,11 +903,21 @@ function render(preserveScroll) {
                : '<span class="badge warn">assign nahi hui</span>') + '</div>';
       if (t.notes) html += '<div class="row muted">' + esc(t.notes) + '</div>';
       if (key !== 'done' && key !== 'cancelled') {
-        if (!t.driver) html += chipsHtml(t, 'driver', 'Driver');
-        if (!t.car) html += chipsHtml(t, 'car', 'Car');
+        var masterChips = masterDriverChipsHtml(t);
+        if (masterChips) {
+          html += masterChips;
+        } else {
+          /* Master list khaali ho to purane known-value chips. */
+          if (!t.driver) html += chipsHtml(t, 'driver', 'Driver');
+          if (!t.car) html += chipsHtml(t, 'car', 'Car');
+        }
       }
       html += '<div class="actions">' +
-        '<button' + dis + ' data-edit="' + esc(String(t.id)) + '">Edit / Assign</button>';
+        '<button' + dis + ' data-edit="' + esc(String(t.id)) + '">Edit / Assign</button>' +
+        '<button class="share" data-share-driver="' + esc(String(t.id)) + '">💬 Driver ko bhejo</button>' +
+        '<button class="copybtn" data-copy-driver="' + esc(String(t.id)) + '" title="Driver wala message copy karo">📋</button>' +
+        '<button class="share" data-share-customer="' + esc(String(t.id)) + '">💬 Customer ko bhejo</button>' +
+        '<button class="copybtn" data-copy-customer="' + esc(String(t.id)) + '" title="Customer wala message copy karo">📋</button>';
       var next = TripLogic.nextStatus(t.status);
       if (next) {
         html += '<button' + dis + ' class="go-' + next + '" data-progress="' + esc(String(t.id)) +
@@ -737,14 +972,62 @@ function fillForm(t) {
   $('f_driver').value = t.driver || '';
   $('f_driver_contact').value = t.driver_contact || '';
   $('f_car').value = t.car || '';
-  $('driverList').innerHTML = TripLogic.knownValues(allTrips, 'driver')
-    .map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
-  $('driverContactList').innerHTML =
-    TripLogic.knownValues(allTrips, 'driver_contact')
+  var masterNames = TripLogic.activeDrivers(allDrivers)
+    .map(function (d) { return d.name; }).filter(Boolean);
+  $('driverList').innerHTML =
+    masterNames.concat(TripLogic.knownValues(allTrips, 'driver'))
+      .filter(function (n, i, arr) { return arr.indexOf(n) === i; })
       .map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
-  $('carList').innerHTML = TripLogic.knownValues(allTrips, 'car')
-    .map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
+  var masterContacts = TripLogic.activeDrivers(allDrivers)
+    .map(function (d) { return d.contact; }).filter(Boolean);
+  $('driverContactList').innerHTML =
+    masterContacts.concat(TripLogic.knownValues(allTrips, 'driver_contact'))
+      .filter(function (n, i, arr) { return arr.indexOf(n) === i; })
+      .map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
+  var masterCars = TripLogic.activeDrivers(allDrivers)
+    .map(function (d) { return d.car; }).filter(Boolean);
+  $('carList').innerHTML =
+    masterCars.concat(TripLogic.knownValues(allTrips, 'car'))
+      .filter(function (n, i, arr) { return arr.indexOf(n) === i; })
+      .map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
+  refreshDriverSelect(t);
   refreshFormChips();
+}
+
+/* Form ka driver select: master list ke active driver, availability
+ * ke saath. Select karte hi naam, number aur car teeno bhar jate
+ * hain, save se pehle dikhai bhi dete hain. Haath se likhna bhi
+ * hamesha chalega. */
+function refreshDriverSelect(currentTrip) {
+  var select = $('f_driver_select');
+  if (!select) return;
+  var target = {
+    id: editingId,
+    date: $('f_date').value || selectedDate,
+    time: $('f_time').value
+  };
+  var avail = TripLogic.driverAvailability(allDrivers, allTrips, target);
+  var html = '<option value="">— Driver list se chuno, ya neeche haath se likho —</option>';
+  avail.forEach(function (entry) {
+    var d = entry.driver;
+    var suffix = entry.state === 'shared' ? ' (shared)'
+      : entry.state === 'busy' ? ' (busy)' : '';
+    html += '<option value="' + esc(String(d.id)) + '">' +
+      esc(driverLabel(d)) + suffix + '</option>';
+  });
+  select.innerHTML = html;
+  var match = currentTrip
+    ? TripLogic.matchMasterDriver(allDrivers, currentTrip) : null;
+  select.value = match ? String(match.id) : '';
+}
+
+function applyDriverToForm(driver) {
+  if (!driver) return;
+  $('f_driver').value = driver.name || '';
+  $('f_driver_contact').value = driver.contact || '';
+  $('f_car').value = driver.car || '';
+  var select = $('f_driver_select');
+  if (select) select.value = String(driver.id);
 }
 
 function formChips(field, elId, inputId) {
@@ -768,13 +1051,49 @@ function formChips(field, elId, inputId) {
   el.innerHTML = html;
 }
 function refreshFormChips() {
-  formChips('driver', 'formDriverChips', 'f_driver');
-  formChips('car', 'formCarChips', 'f_car');
+  var avail = TripLogic.driverAvailability(allDrivers, allTrips, {
+    id: editingId,
+    date: $('f_date').value || selectedDate,
+    time: $('f_time').value
+  });
+  if (avail.length) {
+    /* Master list hai to ek chip se naam+number+car teeno bharte hain. */
+    var html = '<span class="muted">Driver:</span>';
+    avail.forEach(function (entry) {
+      var d = entry.driver;
+      var suffix = entry.state === 'shared' ? ' (shared)'
+        : entry.state === 'busy' ? ' (busy)' : '';
+      html += '<button type="button" class="chip' +
+        (entry.state !== 'free' ? ' ' + entry.state : '') +
+        '" data-formdriver="' + esc(String(d.id)) + '">+ ' +
+        esc(driverLabel(d)) + suffix + '</button>';
+    });
+    $('formDriverChips').innerHTML = html;
+    $('formCarChips').innerHTML = '';
+  } else {
+    formChips('driver', 'formDriverChips', 'f_driver');
+    formChips('car', 'formCarChips', 'f_car');
+  }
+  refreshDriverSelect({
+    driver: $('f_driver').value,
+    driver_contact: $('f_driver_contact').value,
+    car: $('f_car').value
+  });
 }
 ['f_date', 'f_time'].forEach(function (id) {
   document.addEventListener('change', function (e) {
     if (e.target.id === id) refreshFormChips();
   });
+});
+document.addEventListener('change', function (e) {
+  if (e.target.id !== 'f_driver_select') return;
+  var driver = allDrivers.find(function (d) {
+    return String(d.id) === e.target.value;
+  });
+  if (driver) {
+    applyDriverToForm(driver);
+    toast(driver.name + ' select ho gaya, naam number car bhar gaya ✓');
+  }
 });
 
 $('addBtn').onclick = function () {
@@ -947,6 +1266,14 @@ $('parseBtn').onclick = function () {
   var text = $('roughText').value.trim();
   if (!text) { toast('Pehle guest ki list likho.', 'warn'); return; }
   var result = TripParser.parseTripText(text, { today: TripParser.todayStr() });
+  /* Text wala driver master list me hai to khaali number/car wahi se
+   * bhar do. Text me likhi detail kabhi overwrite nahi hoti. */
+  result.trips.forEach(function (t) {
+    var enriched = TripLogic.applyMasterDriver(t, allDrivers);
+    t.driver = enriched.driver;
+    t.driver_contact = enriched.driver_contact;
+    t.car = enriched.car;
+  });
   if (!result.trips.length) {
     toast('Text se koi trip samajh nahi aayi. Naam, time aur jagah likh kar dobara try karo.', 'warn');
     return;
@@ -1120,6 +1447,56 @@ async function optimisticPatch(id, patch, successMsg) {
   }
 }
 
+/* ---------- WhatsApp share ----------
+ * Driver ko customer ki detail, customer ko driver ki detail.
+ * Number sahi na ho ya driver assign na ho to toota redirect nahi
+ * khulta, Hinglish toast me wajah dikhti hai. Copy button message
+ * clipboard par de deta hai, WhatsApp na ho tab kaam aata hai. */
+function shareTrip(trip, kind) {
+  if (!trip) return;
+  if (kind === 'customer' && !trip.driver && !trip.driver_contact) {
+    toast('Pehle driver assign karo, phir customer ko bhejo.', 'warn');
+    return;
+  }
+  if (kind === 'driver' && !trip.driver_contact) {
+    toast('Driver ka number nahi hai, pehle driver assign karo.', 'warn');
+    return;
+  }
+  var contact = kind === 'driver' ? trip.driver_contact : trip.contact;
+  var message = kind === 'driver'
+    ? TripLogic.buildDriverMessage(trip)
+    : TripLogic.buildCustomerMessage(trip);
+  var link = TripLogic.waLink(contact, message);
+  if (!link) {
+    toast(kind === 'driver'
+      ? 'Driver ka sahi number nahi hai.'
+      : 'Customer ka sahi number nahi hai.', 'warn');
+    return;
+  }
+  window.open(link, '_blank');
+}
+
+async function copyTripMessage(trip, kind) {
+  if (!trip) return;
+  if (kind === 'customer' && !trip.driver && !trip.driver_contact) {
+    toast('Pehle driver assign karo, phir customer ko bhejo.', 'warn');
+    return;
+  }
+  var message = kind === 'driver'
+    ? TripLogic.buildDriverMessage(trip)
+    : TripLogic.buildCustomerMessage(trip);
+  try {
+    await navigator.clipboard.writeText(message);
+    toast('Message copy ho gaya ✓ Jaha chaho paste kar do.');
+  } catch (err) {
+    toast('Copy nahi hua, WhatsApp wala button try karo.', 'error');
+  }
+}
+
+function tripById(id) {
+  return allTrips.find(function (x) { return String(x.id) === String(id); });
+}
+
 document.addEventListener('click', async function (e) {
   var b = e.target.closest('button');
   if (!b) return;
@@ -1139,6 +1516,47 @@ document.addEventListener('click', async function (e) {
       activeTab = 'trips';
       render();
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (b.dataset.assignDriver) {
+      var master = allDrivers.find(function (d) {
+        return String(d.id) === b.dataset.assignDriver;
+      });
+      if (master) {
+        await optimisticPatch(b.dataset.id, {
+          driver: master.name || '',
+          driver_contact: master.contact || '',
+          car: master.car || ''
+        }, master.name + ' assign ho gaya ✅');
+      }
+    } else if (b.dataset.formdriver) {
+      var formMaster = allDrivers.find(function (d) {
+        return String(d.id) === b.dataset.formdriver;
+      });
+      if (formMaster) applyDriverToForm(formMaster);
+    } else if (b.dataset.shareDriver) {
+      shareTrip(tripById(b.dataset.shareDriver), 'driver');
+    } else if (b.dataset.shareCustomer) {
+      shareTrip(tripById(b.dataset.shareCustomer), 'customer');
+    } else if (b.dataset.copyDriver) {
+      await copyTripMessage(tripById(b.dataset.copyDriver), 'driver');
+    } else if (b.dataset.copyCustomer) {
+      await copyTripMessage(tripById(b.dataset.copyCustomer), 'customer');
+    } else if (b.dataset.driverSave !== undefined && b.hasAttribute('data-driver-save')) {
+      await saveDriverFromForm();
+    } else if (b.dataset.driverEdit) {
+      editingDriverId = b.dataset.driverEdit;
+      ['d_name', 'd_contact', 'd_alt_contact', 'd_car'].forEach(function (id) {
+        if ($(id)) $(id).value = '';
+      });
+      render(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (b.hasAttribute('data-driver-cancel-edit')) {
+      editingDriverId = null;
+      ['d_name', 'd_contact', 'd_alt_contact', 'd_car'].forEach(function (id) {
+        if ($(id)) $(id).value = '';
+      });
+      render(true);
+    } else if (b.dataset.driverToggle) {
+      await toggleDriverActive(b.dataset.driverToggle);
     } else if (b.dataset.assign) {
       var patch = {};
       patch[b.dataset.assign] = b.dataset.value;

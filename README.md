@@ -104,13 +104,36 @@ Backend is order me chuna jata hai (`lib/db.js`):
   isliye page load slow nahi hota aur export ke liye alag fetch bhi
   nahi lagta (saari trips pehle se load hoti hain).
 
+## Driver master list + WhatsApp share
+
+- **Drivers tab** me driver/car ki master list hai: naam, mobile,
+  dusra number, car. Owner ki 7 driver wali fleet list pehli baar
+  khaali list par seed hoti hai; uske baad edits hi chalte hain,
+  seed dobara nahi hota. Naya driver add, edit, band (inactive) /
+  chalu (active) sab wahi se hota hai. Driver delete nahi hota;
+  inactive driver assign list me nahi aata, record safe rehta hai.
+  Duplicate number (contact ya dusra number) save nahi hota.
+- Trip card aur form dono par driver **ek tap me select** hota hai:
+  chip/dropdown me "Naam · Car · Number" aur availability
+  (free/shared/busy) dikhta hai, tap karte hi naam + number + car
+  teeno save ho jate hain. Shared/busy par bhi assign roka nahi
+  jata. Haath se naya driver/car likhna bhi hamesha chalega.
+- Text se parse hua driver master list me ho to khaali number/car
+  wahi se bhar jata hai; text me likhi detail overwrite nahi hoti.
+- Har card par **"💬 Driver ko bhejo"** aur **"💬 Customer ko
+  bhejo"** button hain: WhatsApp seedha khulta hai, message bhara
+  hua (driver ko guest ki detail, customer ko driver/car ki
+  detail). Saath me chhota **📋 copy** button bhi hai. Driver
+  assign na ho ya number sahi na ho to redirect ki jagah Hinglish
+  toast me wajah dikhti hai.
+
 ## Local chalana (testing)
 
 ```bash
 cd guest-car-logistics-web
 npm install
 npm start          # http://localhost:3000
-npm test           # parser + logic + PDF + blob + API tests
+npm test           # parser + logic + PDF + blob + drivers + API tests
 ```
 
 Local par `BLOB_READ_WRITE_TOKEN` aur `DATABASE_URL` dono na hon to data
@@ -120,6 +143,7 @@ Local par `BLOB_READ_WRITE_TOKEN` aur `DATABASE_URL` dono na hon to data
 
 ```
 api/trips.js        Vercel serverless API (GET list, POST add, PUT/PATCH update; DELETE nahi hai)
+api/drivers.js      Driver master list API (GET/POST/PUT/PATCH; DELETE nahi hai, active=false se band)
 lib/db.js           Vercel Blob (BLOB_READ_WRITE_TOKEN) / Postgres (DATABASE_URL) / local JSON fallback + seed
 public/index.html   Mobile-first Hinglish UI
 public/parser.js    Rough Hindi/Hinglish list parser (browser + Node)
