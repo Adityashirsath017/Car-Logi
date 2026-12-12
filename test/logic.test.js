@@ -71,6 +71,20 @@ assert.strictEqual(L.statusAfterDriverAssign('picked_up', 'Ramesh'), 'picked_up'
 assert.strictEqual(L.statusAfterDriverAssign('done', 'Ramesh'), 'done');
 assert.strictEqual(L.statusAfterDriverAssign('not_assigned', ''), 'not_assigned');
 
+/* Dashboard par driver select section: assign ho gaya ho to hidden
+ * (badalna Edit se), bina driver wali active trip par toggle button,
+ * Complete/Cancelled par hidden */
+assert.strictEqual(L.driverSelectMode({ status: 'assigned', driver: 'Padmanabh' }), 'hidden');
+assert.strictEqual(L.driverSelectMode({ status: 'en_route', driver: 'Padmanabh' }), 'hidden');
+assert.strictEqual(L.driverSelectMode({ status: 'picked_up', driver: 'Padmanabh' }), 'hidden');
+assert.strictEqual(L.driverSelectMode({ status: 'not_assigned', driver: '' }), 'toggle');
+assert.strictEqual(L.driverSelectMode({ status: 'not_assigned', driver: '   ' }), 'toggle');
+assert.strictEqual(L.driverSelectMode({ status: 'not_assigned' }), 'toggle');
+assert.strictEqual(L.driverSelectMode({ status: 'done', driver: 'Padmanabh' }), 'hidden');
+assert.strictEqual(L.driverSelectMode({ status: 'done', driver: '' }), 'hidden');
+assert.strictEqual(L.driverSelectMode({ status: 'cancelled', driver: '' }), 'hidden');
+assert.strictEqual(L.driverSelectMode(null), 'hidden');
+
 /* ---------- Duplicate detection ---------- */
 assert.strictEqual(L.normalizePhone('+91 99749 63365'), '9974963365');
 assert.strictEqual(L.normalizePhone('919974963365'), '9974963365');

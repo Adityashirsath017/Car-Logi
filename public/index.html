@@ -106,6 +106,7 @@
           background:#f0fdf4; font-size:14px; cursor:pointer; }
   .chip.shared { border-color:#0284c7; color:#075985; background:#f0f9ff; }
   .chip.busy { border-color:#f59e0b; color:#92400e; background:#fffbeb; }
+  .chip.assigntoggle { font-weight:700; padding:8px 14px; }
   .fab { position:fixed; left:50%; transform:translateX(-50%); bottom:18px; z-index:6;
          background:#14532d; color:#fff; border:0; border-radius:999px;
          padding:15px 26px; font-size:17px; font-weight:700;
@@ -324,6 +325,10 @@ var pendingPreview = null; /* bulk text parse ka preview, save se pehle */
 var progressOps = 0;
 var savingOps = 0;
 var pendingPatchIds = new Set();
+/* Bina driver wali trip par "Driver assign karo" toggle khula hai ya
+ * nahi. Auto-refresh/re-render par ye state bana rehta hai, taaki
+ * khuli list khud band na ho aur band list khud na khule. */
+var expandedAssignIds = new Set();
 var formSaving = false;
 var previewSaving = false;
 var loadInFlight = null;
@@ -902,15 +907,31 @@ function render(preserveScroll) {
         (t.car ? '<b>' + esc(t.car) + '</b>'
                : '<span class="badge warn">assign nahi hui</span>') + '</div>';
       if (t.notes) html += '<div class="row muted">' + esc(t.notes) + '</div>';
-      if (key !== 'done' && key !== 'cancelled') {
-        var masterChips = masterDriverChipsHtml(t);
-        if (masterChips) {
-          html += masterChips;
-        } else {
-          /* Master list khaali ho to purane known-value chips. */
-          if (!t.driver) html += chipsHtml(t, 'driver', 'Driver');
-          if (!t.car) html += chipsHtml(t, 'car', 'Car');
+      /* Driver assign ho gaya ho to select wali poori list dashboard
+       * par nahi dikhti, badalna ho to Edit / Assign se hoga.
+       * Bina driver wali trip par sirf ek chhota toggle button hai;
+       * tap karne par chips khulte hain, assign hote hi band. */
+      if (TripLogic.driverSelectMode(t) === 'toggle') {
+        var assignOpen = expandedAssignIds.has(String(t.id));
+        html += '<div class="chips"><button class="chip assigntoggle"' + dis +
+          ' data-toggle-assign="' + esc(String(t.id)) +
+          '" aria-expanded="' + (assignOpen ? 'true' : 'false') + '">' +
+          (assignOpen ? '🧑‍✈️ Driver list band karo ▴'
+                      : '🧑‍✈️ Driver assign karo ▾') + '</button></div>';
+        if (assignOpen) {
+          var masterChips = masterDriverChipsHtml(t);
+          if (masterChips) {
+            html += masterChips;
+          } else {
+            /* Master list khaali ho to purane known-value chips. */
+            if (!t.driver) html += chipsHtml(t, 'driver', 'Driver');
+            if (!t.car) html += chipsHtml(t, 'car', 'Car');
+          }
         }
+      } else {
+        /* Assign/complete/cancel ho gayi trip ka purana khula state
+         * saaf kar do, taaki baad me driver hate to list khud na khule. */
+        expandedAssignIds.delete(String(t.id));
       }
       html += '<div class="actions">' +
         '<button' + dis + ' data-edit="' + esc(String(t.id)) + '">Edit / Assign</button>' +
@@ -1516,11 +1537,19 @@ document.addEventListener('click', async function (e) {
       activeTab = 'trips';
       render();
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (b.dataset.toggleAssign) {
+      /* Bina driver wali trip par chips kholo/band karo. State Set me
+       * rehta hai, isliye auto-refresh par khuli list band nahi hoti. */
+      var toggleId = String(b.dataset.toggleAssign);
+      if (expandedAssignIds.has(toggleId)) expandedAssignIds.delete(toggleId);
+      else expandedAssignIds.add(toggleId);
+      render(true);
     } else if (b.dataset.assignDriver) {
       var master = allDrivers.find(function (d) {
         return String(d.id) === b.dataset.assignDriver;
       });
       if (master) {
+        expandedAssignIds.delete(String(b.dataset.id));
         await optimisticPatch(b.dataset.id, {
           driver: master.name || '',
           driver_contact: master.contact || '',
@@ -1558,6 +1587,7 @@ document.addEventListener('click', async function (e) {
     } else if (b.dataset.driverToggle) {
       await toggleDriverActive(b.dataset.driverToggle);
     } else if (b.dataset.assign) {
+      expandedAssignIds.delete(String(b.dataset.id));
       var patch = {};
       patch[b.dataset.assign] = b.dataset.value;
       if (b.dataset.assign === 'driver') {

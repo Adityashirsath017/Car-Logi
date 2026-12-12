@@ -103,6 +103,17 @@
     return s;
   }
 
+  /* Dashboard card par "Driver select karo" chips kab dikhen:
+   * driver assign ho gaya ho to bilkul nahi (badalna ho to Edit se),
+   * Complete/Cancelled par bhi nahi. Sirf bina driver wali active
+   * trip par ek chhota "Driver assign karo" toggle button aata hai,
+   * tap karne par chips khulte hain. Isse dashboard saaf rehta hai. */
+  function driverSelectMode(trip) {
+    if (!trip || isFinished(trip)) return 'hidden';
+    if (trip.driver && String(trip.driver).trim()) return 'hidden';
+    return 'toggle';
+  }
+
   /* ---------------- Duplicate detection ----------------
    * Unique pehchan SIRF phone number hai. Same normalized phone number
    * pehle se kisi non-cancelled trip par hai to nayi entry duplicate hai,
@@ -573,6 +584,7 @@
     tabCounts: tabCounts,
     nextStatus: nextStatus,
     statusAfterDriverAssign: statusAfterDriverAssign,
+    driverSelectMode: driverSelectMode,
     normalizePhone: normalizePhone,
     normalizePlace: normalizePlace,
     normalizeTime: normalizeTime,
