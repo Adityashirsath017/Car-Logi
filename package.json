@@ -13,7 +13,7 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "test": "node test/parser.test.js && node test/logic.test.js && node test/pdf.test.js && node test/blob.test.js && node test/drivers.test.js && node test/postgres.test.js && node test/api.test.js"
+    "test": "node test/parser.test.js && node test/logic.test.js && node test/pdf.test.js && node test/blob.test.js && node test/drivers.test.js && node test/postgres.test.js && node test/api.test.js && node test/degraded.test.js"
   },
   "version": "1.0.0"
 }

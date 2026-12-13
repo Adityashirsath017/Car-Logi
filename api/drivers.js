@@ -26,8 +26,9 @@ module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {
     if (req.method === 'GET') {
-      const drivers = await db.listDrivers();
-      return res.status(200).json({ drivers });
+      const result = await db.listDriversResult();
+      return res.status(200).json(
+        { drivers: result.drivers, degraded: Boolean(result.degraded) });
     }
 
     if (req.method === 'POST') {
@@ -68,6 +69,9 @@ module.exports = async function handler(req, res) {
     return res.status(405).json(
       { error: 'Method not allowed. Driver delete nahi hota, band (inactive) karo.' });
   } catch (err) {
+    if (err && err.code === 'DB_DEGRADED') {
+      return res.status(503).json({ error: err.message, degraded: true });
+    }
     if (err && err.code === 'DUPLICATE_DRIVER_PHONE') {
       return res.status(err.statusCode || 409).json({
         error: err.message,

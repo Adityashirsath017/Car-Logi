@@ -132,6 +132,9 @@
   .notice { background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46;
             padding:10px 12px; border-radius:10px; margin-bottom:12px; font-size:14px; }
   .notice.warn { background:#fffbeb; border-color:#fde68a; color:#92400e; font-weight:700; }
+  .degradedbanner { background:#fffbeb; border:2px solid #f59e0b; color:#92400e;
+    border-radius:12px; padding:12px 14px; margin-bottom:12px;
+    font-size:15px; font-weight:700; line-height:1.45; }
   .empty { text-align:center; color:#64748b; padding:36px 10px; font-size:16px; }
   /* Top progress bar: load/save ke time dikhta hai, idle par gayab.
    * Silent auto-refresh par ye nahi dikhta. */
@@ -200,6 +203,7 @@
   <div class="nexttrip" id="nextTrip">Agli trip: load ho raha hai…</div>
 </header>
 <main>
+  <div id="degradedBanner" class="degradedbanner" hidden>⚠️ Database abhi band hai. Purana data dikha raha hai. Nayi entry aur badlav is phone/browser me save honge, dusre phone par nahi dikhenge.</div>
   <div id="notice"></div>
   <div id="urgentBanner"></div>
   <div class="listtabs" role="tablist" aria-label="Trip list">
@@ -431,7 +435,202 @@ function countdownText(minutesUntil) {
   return d + ' din' + (h % 24 ? ' ' + (h % 24) + ' ghante' : '');
 }
 
+/* ---------- Degraded mode: database band ho to local save ----------
+ * Server degraded:true bheje (Blob quota/suspend) to upar banner
+ * dikhta hai, purana snapshot data board par rehta hai, aur nayi
+ * entry / edit / status / driver assign is phone/browser ke
+ * localStorage overlay me save hota hai. Load par overlay snapshot
+ * ke upar merge hota hai, isliye refresh ke baad bhi entry rehti
+ * hai. Duplicate rule wahi hai: sirf phone number, snapshot +
+ * overlay dono ke against. Kuch delete nahi hota. Database wapas
+ * aate hi (Neon) degraded band, overlay merge nahi hota. */
+var degradedMode = false;
+var OVERLAY_KEY = 'gcl-overlay-v1';
+var overlay = { trips: {}, drivers: {} };
+try {
+  var savedOverlay = JSON.parse(localStorage.getItem(OVERLAY_KEY) || 'null');
+  if (savedOverlay && savedOverlay.trips && savedOverlay.drivers) {
+    overlay = savedOverlay;
+  }
+} catch (e) { /* kharab overlay ho to khaali se shuru */ }
+
+function saveOverlay() {
+  try { localStorage.setItem(OVERLAY_KEY, JSON.stringify(overlay)); }
+  catch (e) { toast('Is phone me save nahi ho paya, jagah check karo.', 'error'); }
+}
+
+function overlayCount() {
+  return Object.keys(overlay.trips).length +
+    Object.keys(overlay.drivers).length;
+}
+
+function setDegraded(on) {
+  degradedMode = Boolean(on);
+  var banner = $('degradedBanner');
+  if (banner) banner.hidden = !degradedMode;
+}
+
+function mergeOverlay(serverTrips, serverDrivers) {
+  var tripsById = {};
+  (serverTrips || []).forEach(function (t) { tripsById[String(t.id)] = t; });
+  Object.keys(overlay.trips).forEach(function (id) {
+    tripsById[id] = overlay.trips[id];
+  });
+  var driversById = {};
+  (serverDrivers || []).forEach(function (d) { driversById[String(d.id)] = d; });
+  Object.keys(overlay.drivers).forEach(function (id) {
+    driversById[id] = overlay.drivers[id];
+  });
+  return {
+    trips: TripLogic.sortTrips(Object.keys(tripsById).map(function (k) {
+      return tripsById[k];
+    })),
+    drivers: TripLogic.sortDrivers(Object.keys(driversById).map(function (k) {
+      return driversById[k];
+    }))
+  };
+}
+
+var TRIP_FIELDS = ['guest_name', 'contact', 'adults', 'children', 'pickup',
+  'drop_location', 'date', 'time', 'train_time', 'driver',
+  'driver_contact', 'car', 'status', 'notes'];
+
+function localTripRow(input, id) {
+  var t = { id: id };
+  TRIP_FIELDS.forEach(function (f) {
+    t[f] = input[f] == null ? '' : input[f];
+    if (typeof t[f] === 'string') t[f] = t[f].trim();
+  });
+  t.adults = Math.max(0, parseInt(t.adults, 10) || 0) || 1;
+  t.children = Math.max(0, parseInt(t.children, 10) || 0);
+  t.status = TripLogic.statusAfterDriverAssign(t.status, t.driver);
+  t.created_at = input.created_at || new Date().toISOString();
+  t.updated_at = new Date().toISOString();
+  return t;
+}
+
+function localDriverRow(input, id) {
+  return {
+    id: id,
+    name: String(input.name || '').trim(),
+    contact: String(input.contact || '').trim(),
+    alt_contact: String(input.alt_contact || '').trim(),
+    car: String(input.car || '').trim(),
+    active: !(input.active === false || input.active === 'false' ||
+      input.active === 0),
+    created_at: input.created_at || new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+}
+
+/* Server wale hi response shape, par save localStorage me.
+ * Dedupe basis allTrips/allDrivers hai (snapshot + overlay merged),
+ * optimistic _saving wali temp entry basis me nahi aati. */
+function localApi(method, body, path) {
+  var isDrivers = path === '/api/drivers';
+  if (!isDrivers && method === 'POST') {
+    var incoming = Array.isArray(body.trips) ? body.trips
+      : body.trip ? [body.trip] : [body];
+    var basis = allTrips.filter(function (t) { return !t._saving; });
+    var part = TripLogic.partitionDuplicates(basis, incoming);
+    var saved = part.fresh.map(function (t, i) {
+      var row = localTripRow(t,
+        'local-' + Date.now() + '-' + i + '-' +
+        Math.floor(Math.random() * 100000));
+      overlay.trips[String(row.id)] = row;
+      return row;
+    });
+    saveOverlay();
+    var out = {
+      trips: saved,
+      duplicates: part.duplicates.map(function (d) {
+        return { trip: d.trip, existingId: d.existingId,
+                 existingName: d.existingName, duplicate: true };
+      }),
+      duplicateCount: part.duplicates.length,
+      degraded: true, local: true
+    };
+    if (out.duplicateCount) out.message = duplicateMsg(out.duplicates);
+    return out;
+  }
+  if (!isDrivers && (method === 'PUT' || method === 'PATCH')) {
+    var current = allTrips.find(function (t) {
+      return String(t.id) === String(body.id);
+    });
+    if (!current) throw new Error('Trip nahi mili.');
+    var merged = Object.assign({}, current);
+    TRIP_FIELDS.forEach(function (f) {
+      if (body[f] !== undefined) merged[f] = body[f];
+    });
+    var row2 = localTripRow(merged, current.id);
+    /* Server wala number rule: badla hua number dusri non-cancelled
+     * trip par ho to reject, kuch save nahi. */
+    if (TripLogic.statusKey(row2.status) !== 'cancelled') {
+      var contactChanged = body.contact !== undefined &&
+        TripLogic.normalizePhone(body.contact) !==
+          TripLogic.normalizePhone(current.contact);
+      var reactivating =
+        TripLogic.statusKey(current.status) === 'cancelled';
+      if (contactChanged || reactivating) {
+        var conflict = TripLogic.findPhoneConflict(
+          allTrips.filter(function (t) { return !t._saving; }),
+          row2.contact, current.id);
+        if (conflict) {
+          throw new Error(duplicateMsg(
+            [{ existingName: conflict.guest_name || '' }]));
+        }
+      }
+    }
+    overlay.trips[String(row2.id)] = row2;
+    saveOverlay();
+    return { trip: row2, degraded: true, local: true };
+  }
+  if (isDrivers && method === 'POST') {
+    var driver = body.driver || body;
+    var dConflict = TripLogic.findDriverConflict(
+      allDrivers, driver.contact, driver.alt_contact, null);
+    if (dConflict) {
+      return {
+        driver: null, duplicate: true, duplicateCount: 1,
+        existingId: dConflict.id, existingName: dConflict.name || '',
+        message: 'Ye driver number pehle se save hai (' +
+          (dConflict.name || '') + '), duplicate save nahi kiya.',
+        degraded: true, local: true
+      };
+    }
+    var dRow = localDriverRow(driver,
+      'local-driver-' + Date.now() + '-' +
+      Math.floor(Math.random() * 100000));
+    overlay.drivers[String(dRow.id)] = dRow;
+    saveOverlay();
+    return { driver: dRow, duplicate: false, degraded: true, local: true };
+  }
+  if (isDrivers && (method === 'PUT' || method === 'PATCH')) {
+    var dCurrent = allDrivers.find(function (d) {
+      return String(d.id) === String(body.id);
+    });
+    if (!dCurrent) throw new Error('Driver nahi mila.');
+    var dMerged = Object.assign({}, dCurrent);
+    ['name', 'contact', 'alt_contact', 'car', 'active'].forEach(function (f) {
+      if (body[f] !== undefined) dMerged[f] = body[f];
+    });
+    var dConflict2 = TripLogic.findDriverConflict(
+      allDrivers, dMerged.contact, dMerged.alt_contact, dCurrent.id);
+    if (dConflict2) {
+      throw new Error('Ye driver number pehle se save hai (' +
+        (dConflict2.name || '') + '), duplicate save nahi kiya.');
+    }
+    var dRow2 = localDriverRow(dMerged, dCurrent.id);
+    overlay.drivers[String(dRow2.id)] = dRow2;
+    saveOverlay();
+    return { driver: dRow2, degraded: true, local: true };
+  }
+  throw new Error('Server error');
+}
+
 async function api(method, body, path) {
+  /* Degraded mode me write server par jaata hi nahi, local save. */
+  if (degradedMode && method !== 'GET') return localApi(method, body, path);
   var controller = ('AbortController' in window) ? new AbortController() : null;
   var timer = controller
     ? setTimeout(function () { controller.abort(); }, 30000) : null;
@@ -444,7 +643,15 @@ async function api(method, body, path) {
       signal: controller ? controller.signal : undefined
     });
     var data = await res.json().catch(function () { return {}; });
-    if (!res.ok) throw new Error(data.error || 'Server error');
+    if (!res.ok) {
+      /* Database beech me band ho gaya ho to write local save kar
+       * do, entry khoye nahi. Banner bhi turant dikhao. */
+      if (data.degraded && method !== 'GET') {
+        setDegraded(true);
+        return localApi(method, body, path);
+      }
+      throw new Error(data.error || 'Server error');
+    }
     return data;
   } catch (err) {
     if (err && err.name === 'AbortError') {
@@ -468,12 +675,30 @@ async function load(silent, preserveScroll) {
         api('GET', null, '/api/drivers').catch(function () { return null; })
       ]);
       var data = results[0];
-      if (results[1] && Array.isArray(results[1].drivers)) {
-        allDrivers = TripLogic.sortDrivers(results[1].drivers);
+      var serverDrivers = (results[1] && Array.isArray(results[1].drivers))
+        ? results[1].drivers : null;
+      /* Degraded: purana snapshot + is phone ka overlay merge.
+       * Database wapas aate hi overlay merge band, banner gayab. */
+      var degraded = Boolean(data.degraded ||
+        (results[1] && results[1].degraded));
+      setDegraded(degraded);
+      if (degraded) {
+        var mergedData = mergeOverlay(data.trips || [],
+          serverDrivers || allDrivers);
+        allDrivers = mergedData.drivers;
+        var optimisticD = allTrips.filter(function (t) { return t._saving; });
+        allTrips = TripLogic.sortTrips(mergedData.trips.concat(optimisticD));
+      } else {
+        if (serverDrivers) allDrivers = TripLogic.sortDrivers(serverDrivers);
+        /* Optimistic (abhi save ho rahi) trips refresh se gayab na hon. */
+        var optimistic = allTrips.filter(function (t) { return t._saving; });
+        allTrips = TripLogic.sortTrips((data.trips || []).concat(optimistic));
+        if (overlayCount() > 0) {
+          notice('Database wapas aa gaya hai. Is phone me save ' +
+            overlayCount() + ' entry database me nahi gayi hain, ' +
+            'unhe dobara add karna hoga.', true, 12000);
+        }
       }
-      /* Optimistic (abhi save ho rahi) trips refresh se gayab na hon. */
-      var optimistic = allTrips.filter(function (t) { return t._saving; });
-      allTrips = TripLogic.sortTrips((data.trips || []).concat(optimistic));
       render(preserveScroll);
     } catch (err) {
       if (!silent) throw err;
@@ -1701,10 +1926,10 @@ $('exportPdfBtn').onclick = async function () {
 };
 
 /* ---------- Live tick + auto-refresh ----------
- * Har second ghadi aur countdown; har 60 second server se taazi list,
+ * Har second ghadi aur countdown; har 120 second server se taazi list,
  * taaki dusro ki add ki trips bina reload dikhein aur list hamesha
  * time ke hisaab se sorted rahe. (Pehle 30s tha; database load kam
- * karne ke liye 60s kiya, manual refresh button waise hi hai.) */
+ * karne ke liye 120s kiya, manual refresh button waise hi hai.) */
 updateNotifyBtn();
 updateLive(new Date());
 setInterval(function () {
@@ -1719,7 +1944,7 @@ setInterval(function () {
    * taaki optimistic card beech me na hile. */
   if (savingOps > 0) return;
   load(true, true).then(function () { checkNotifications(new Date()); });
-}, 60000);
+}, 120000);
 
 load().then(function () { checkNotifications(new Date()); }).catch(function (err) {
   $('list').innerHTML = '<div class="empty">Data load nahi hua: ' +

@@ -34,8 +34,11 @@ module.exports = async function handler(req, res) {
   try {
     if (req.method === 'GET') {
       const date = (req.query && req.query.date) || '';
-      const trips = await db.listTrips(date || undefined);
-      return res.status(200).json({ trips });
+      /* Database band ho to 500 ki jagah purana snapshot
+       * degraded:true ke saath milta hai, board khaali nahi dikhta. */
+      const result = await db.listTripsResult(date || undefined);
+      return res.status(200).json(
+        { trips: result.trips, degraded: Boolean(result.degraded) });
     }
 
     if (req.method === 'POST') {
@@ -74,6 +77,9 @@ module.exports = async function handler(req, res) {
     res.setHeader('Allow', 'GET, POST, PUT, PATCH');
     return res.status(405).json({ error: 'Method not allowed. Records delete nahi hote.' });
   } catch (err) {
+    if (err && err.code === 'DB_DEGRADED') {
+      return res.status(503).json({ error: err.message, degraded: true });
+    }
     if (err && err.code === 'DUPLICATE_PHONE') {
       return res.status(err.statusCode || 409).json({
         error: err.message,

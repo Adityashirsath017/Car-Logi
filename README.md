@@ -11,7 +11,7 @@ hua. Blob backend code me legacy/fallback ke roop me bacha hai.)
 Features:
 - Header me **live ghadi** (har second), **agli trip countdown**
   ("Agli trip: Pushpak ji, 9:00 PM, 42 min me") aur notification bell.
-  List har 60 second me khud refresh hoti hai, dusro ki add ki trips
+  List har 120 second me khud refresh hoti hai, dusro ki add ki trips
   bina reload dikhti hain, hamesha time ke hisaab se sorted.
 - **Urgent alert:** jis trip me 15 minute ya kam bache hon (ya time
   nikal gaya ho aur complete na ho) wo card **laal (red)** dikhta hai,
@@ -83,17 +83,35 @@ Backend is order me chuna jata hai (`lib/db.js`):
 
 ## Speed + loading feedback
 
-- Server par trip/driver list ka 8-second in-memory cache hai (Neon
-  aur Blob dono par). Har save/update cache ko turant update karta
-  hai, isliye save ke turant baad duplicate number pakda jata hai aur
-  list me nayi trip turant dikhti hai. Cache per-instance hai: dusre
-  instance ka write zyada se zyada 8 second baad fresh read par
-  dikhega. Blob fallback par trips parallel padhi jati hain.
+- Server par trip/driver list ka 60-second in-memory cache hai (Neon
+  aur Blob dono par, Blob operations bachane ke liye). Har
+  save/update cache ko turant update karta hai, isliye save ke turant
+  baad duplicate number pakda jata hai aur list me nayi trip turant
+  dikhti hai. Cache per-instance hai: dusre instance ka write zyada
+  se zyada 60 second baad fresh read par dikhega. Blob fallback par
+  trips parallel padhi jati hain.
 - UI me top progress bar, save button par spinner + "Save ho raha
   hai…" (button disable, baar-baar click nahi chalega), optimistic
   card, "Save ho gaya ✓" toast, fail par retry wala toast, aur pehli
-  load par skeleton. Silent auto-refresh (60s) bar nahi dikhata aur
+  load par skeleton. Silent auto-refresh (120s) bar nahi dikhata aur
   save ke beech skip ho jata hai.
+
+## Degraded mode (database band ho to)
+
+`DATABASE_URL` na ho aur Blob store band/suspend ho (free quota
+khatm), to site khaali nahi dikhti: server aakhri known snapshot
+(12-13 Dec 2026 ki 9 trips + 8 driver fleet) `degraded:true` ke
+saath deta hai, upar Hinglish banner aata hai ("Database abhi band
+hai. Purana data dikha raha hai..."), aur nayi entry / edit /
+status / driver assign usi phone/browser ke localStorage overlay
+me save hota hai (refresh ke baad bhi rehta hai, dusre phone par
+nahi dikhta). Duplicate rule wahi hai: sirf phone number, snapshot
++ overlay dono ke against. Ek baar fail hone ke baad server 10
+minute tak Blob dobara try nahi karta, phir ek fresh try hota hai;
+quota reset ho to asli data khud wapas aa jata hai. `DATABASE_URL`
+(Neon) lagte hi degraded raasta bilkul band ho jata hai aur overlay
+merge nahi hota; phone wali entries database me khud nahi jati,
+unhe dobara add karna hoga (site notice dikhati hai).
 
 ## Upcoming bookings PDF
 
@@ -143,7 +161,7 @@ Backend is order me chuna jata hai (`lib/db.js`):
 cd guest-car-logistics-web
 npm install
 npm start          # http://localhost:3000
-npm test           # parser + logic + PDF + blob + drivers + postgres + API tests
+npm test           # parser + logic + PDF + blob + drivers + postgres + API + degraded tests
 ```
 
 Local par `DATABASE_URL` aur `BLOB_READ_WRITE_TOKEN` dono na hon to data
