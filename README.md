@@ -1,17 +1,17 @@
 # Guest Car Logistics (public link version)
 
 Guest pickup/drop car logistics board. Public link hai — jo bhi link kholega
-wo trips dekh aur add kar sakta hai, aur **saara data ek hi shared Vercel
-Blob storage me permanent save hota hai. Kuch delete nahi hota** — galat trip
-ko Cancelled mark karo, wo history me rehti hai. App me delete button bhi
-nahi hai aur delete API bhi nahi hai. Har trip apni alag private blob hai
-(`trips/<id>.json`), isliye do log ek saath add karein to bhi koi record
-overwrite nahi hota.
+wo trips dekh aur add kar sakta hai, aur **saara data ek hi shared Neon
+Postgres database me permanent save hota hai. Kuch delete nahi hota** — galat
+trip ko Cancelled mark karo, wo history me rehti hai. App me delete button
+bhi nahi hai aur delete API bhi nahi hai. (Pehle data Vercel Blob me tha;
+free quota khatm hone par store suspend ho gaya, isliye Neon par migration
+hua. Blob backend code me legacy/fallback ke roop me bacha hai.)
 
 Features:
 - Header me **live ghadi** (har second), **agli trip countdown**
   ("Agli trip: Pushpak ji, 9:00 PM, 42 min me") aur notification bell.
-  List har 30 second me khud refresh hoti hai, dusro ki add ki trips
+  List har 60 second me khud refresh hoti hai, dusro ki add ki trips
   bina reload dikhti hain, hamesha time ke hisaab se sorted.
 - **Urgent alert:** jis trip me 15 minute ya kam bache hon (ya time
   nikal gaya ho aur complete na ho) wo card **laal (red)** dikhta hai,
@@ -43,46 +43,56 @@ Features:
   (hara) / Cancelled (grey). Card par ek-tap aage badhne ka button hai,
   tap karte hi rang turant badalta hai. Driver naam, driver contact
   number (tap-to-call) aur car number card par saaf dikhte hain.
-- Pehli baar khaali storage par 4 purani trips seed ho jati hain
-  (Magraj ji, Pushpak ji, Gaurav + 4, Shripal). Seed sirf tab hota hai jab
-  ek bhi trip record na ho — existing data kabhi overwrite/delete nahi hota.
+- Production database (Neon/Blob) par **trip seed band hai**: fresh
+  database zero trips se shuru hota hai, purani seed trips wapas nahi
+  aati. 4 sample trips sirf local JSON fallback me seed hoti hain
+  (apne computer par testing ke liye). Driver fleet seed-if-empty
+  production par bhi chalta hai (neeche dekho).
 
-## Deploy (Vercel + Blob storage) — exact steps
+## Deploy (Vercel + Neon Postgres) — exact steps
 
-Storage pehle se bana hua hai: private Blob store **`guest-car-logistics-data`**
-Vercel project se connected hai, isliye `BLOB_READ_WRITE_TOKEN` env var
-Vercel khud set kar deta hai. Kuch manually set nahi karna.
+Production database **Neon Postgres** hai, `DATABASE_URL` env var se
+judta hai. Tables (`trips`, `drivers`) pehli request par khud ban jati
+hain, driver fleet khaali table par seed ho jati hai, trips zero se
+shuru hoti hain. Kuch manually create nahi karna.
 
-1. Is folder ko GitHub repo me push karo (ya Vercel CLI se isi folder se deploy karo).
-2. [vercel.com](https://vercel.com) par login karke **Add New → Project** se
-   repo import karo. Framework preset: **Other**. Koi build command nahi chahiye.
-3. Project ke **Storage** tab me dekho ki Blob store `guest-car-logistics-data`
-   connected hai. Connected hote hi `BLOB_READ_WRITE_TOKEN` env var apne aap
-   aa jata hai — token kahin copy/paste mat karo.
-4. **Deployments → Redeploy** karo taaki env var lag jaye.
-5. Deploy hone par jo public link mile (`https://<project>.vercel.app`) wahi
-   sabko bhejo. Pehli baar khulte hi 4 seed trips aa jayengi.
+1. [neon.tech](https://neon.tech) par signup karke ek project banao
+   (free plan chalega). Project ke dashboard se **connection string**
+   copy karo (pooled connection wali, `postgresql://...` se shuru hoti
+   hai, aakhir me `?sslmode=require` hota hai).
+2. [vercel.com](https://vercel.com) par project kholo →
+   **Settings → Environment Variables** → naya variable add karo:
+   Name `DATABASE_URL`, Value me wahi connection string paste karo,
+   teeno environment (Production/Preview/Development) tick karo, Save.
+   Connection string kahin aur share/commit mat karo — ye password hai.
+3. **Deployments → Redeploy** karo (ya naya deploy karo) taaki env var
+   lag jaye. Code is folder se deploy hota hai; framework preset
+   **Other**, koi build command nahi chahiye.
+4. Deploy hone par public link (`https://<project>.vercel.app`) kholo:
+   trips list khaali milegi (zero trips, yahi sahi hai) aur Drivers
+   tab me 8 driver seed hue dikhenge. Aaj ki bookings dobara add karo.
 
 Backend is order me chuna jata hai (`lib/db.js`):
 
-1. `BLOB_READ_WRITE_TOKEN` set hai → **Vercel Blob** (production, yahi chalega).
-2. Warna `DATABASE_URL` set hai → Neon Postgres (optional alternative,
-   pehle wala rasta; Blob connected ho to iski zaroorat nahi).
+1. `DATABASE_URL` set hai → **Neon Postgres** (production, yahi chalega).
+   `BLOB_READ_WRITE_TOKEN` bhi set ho tab bhi Postgres hi chalega.
+2. Warna `BLOB_READ_WRITE_TOKEN` set hai → Vercel Blob (legacy/fallback;
+   purana store quota ki wajah se suspend hai, ispar bharosa mat karo).
 3. Warna local JSON file store — sirf apne computer par testing ke liye.
    Production env vars me se koi bhi set ho to file store kabhi nahi chalta.
 
 ## Speed + loading feedback
 
-- Blob trips parallel padhi jati hain (ek-ek karke nahi) aur server par
-  trip list ka 8-second in-memory cache hai. Har save/update cache ko
-  turant update karta hai, isliye save ke turant baad duplicate number
-  pakda jata hai aur list me nayi trip turant dikhti hai. Cache
-  per-instance hai: dusre instance ka write zyada se zyada 8 second
-  baad fresh read par dikhega.
+- Server par trip/driver list ka 8-second in-memory cache hai (Neon
+  aur Blob dono par). Har save/update cache ko turant update karta
+  hai, isliye save ke turant baad duplicate number pakda jata hai aur
+  list me nayi trip turant dikhti hai. Cache per-instance hai: dusre
+  instance ka write zyada se zyada 8 second baad fresh read par
+  dikhega. Blob fallback par trips parallel padhi jati hain.
 - UI me top progress bar, save button par spinner + "Save ho raha
   hai…" (button disable, baar-baar click nahi chalega), optimistic
   card, "Save ho gaya ✓" toast, fail par retry wala toast, aur pehli
-  load par skeleton. Silent auto-refresh (30s) bar nahi dikhata aur
+  load par skeleton. Silent auto-refresh (60s) bar nahi dikhata aur
   save ke beech skip ho jata hai.
 
 ## Upcoming bookings PDF
@@ -107,7 +117,7 @@ Backend is order me chuna jata hai (`lib/db.js`):
 ## Driver master list + WhatsApp share
 
 - **Drivers tab** me driver/car ki master list hai: naam, mobile,
-  dusra number, car. Owner ki 7 driver wali fleet list pehli baar
+  dusra number, car. Owner ki 8 driver wali fleet list pehli baar
   khaali list par seed hoti hai; uske baad edits hi chalte hain,
   seed dobara nahi hota. Naya driver add, edit, band (inactive) /
   chalu (active) sab wahi se hota hai. Driver delete nahi hota;
@@ -133,18 +143,19 @@ Backend is order me chuna jata hai (`lib/db.js`):
 cd guest-car-logistics-web
 npm install
 npm start          # http://localhost:3000
-npm test           # parser + logic + PDF + blob + drivers + API tests
+npm test           # parser + logic + PDF + blob + drivers + postgres + API tests
 ```
 
-Local par `BLOB_READ_WRITE_TOKEN` aur `DATABASE_URL` dono na hon to data
-`data/trips.json` me save hota hai.
+Local par `DATABASE_URL` aur `BLOB_READ_WRITE_TOKEN` dono na hon to data
+`data/trips.json` me save hota hai (wahi ek jagah hai jaha 4 sample
+trips seed hoti hain).
 
 ## Structure
 
 ```
 api/trips.js        Vercel serverless API (GET list, POST add, PUT/PATCH update; DELETE nahi hai)
 api/drivers.js      Driver master list API (GET/POST/PUT/PATCH; DELETE nahi hai, active=false se band)
-lib/db.js           Vercel Blob (BLOB_READ_WRITE_TOKEN) / Postgres (DATABASE_URL) / local JSON fallback + seed
+lib/db.js           Neon Postgres (DATABASE_URL, production) / Vercel Blob legacy fallback / local JSON + driver seed
 public/index.html   Mobile-first Hinglish UI
 public/parser.js    Rough Hindi/Hinglish list parser (browser + Node)
 public/logic.js     Driver/car free-busy logic (2-ghante window)

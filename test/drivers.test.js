@@ -20,8 +20,9 @@ assert.deepStrictEqual(
     ['Padmanabh', '8828044401', '', '9199 Kia'],
     ['Mishra ji', '9322792271', '9137185453', 'MH01 AE 8396 Innova'],
     ['Deepak', '9967413262', '', 'MH47 BY 5657 Innova Crysta'],
-    ['Prince', '7021003719', '', '9042 Tempo']
-  ], 'owner ki fleet list exact seed hai');
+    ['Prince', '7021003719', '', '9042 Tempo'],
+    ['Ravi ji', '9326571504', '', 'MH48 DC 5320']
+  ], 'owner ki fleet list exact seed hai (8 driver)');
 
 /* ---------- Logic: sort / active / conflict ---------- */
 const drivers = [
@@ -196,11 +197,11 @@ function makeFakeBlobClient() {
   const fake = makeFakeBlobClient();
   const backend = db.createBlobBackend(fake);
 
-  /* Seed: khaali store par 7 fleet driver, naam ke order me */
+  /* Seed: khaali store par 8 fleet driver, naam ke order me */
   let list = await backend.listDrivers();
-  assert.strictEqual(list.length, 7, 'khaali list par 7 seed driver');
+  assert.strictEqual(list.length, 8, 'khaali list par 8 seed driver');
   assert.deepStrictEqual(list.map(d => d.name),
-    ['Deepak', 'Mahendra', 'Mishra ji', 'Padmanabh', 'Prince', 'Shyam', 'Vishnu']);
+    ['Deepak', 'Mahendra', 'Mishra ji', 'Padmanabh', 'Prince', 'Ravi ji', 'Shyam', 'Vishnu']);
   const mishra = list.find(d => d.name === 'Mishra ji');
   assert.strictEqual(mishra.alt_contact, '9137185453');
   assert.strictEqual(mishra.car, 'MH01 AE 8396 Innova');
@@ -213,7 +214,7 @@ function makeFakeBlobClient() {
   /* Dusra instance dobara seed nahi karta */
   const backend2 = db.createBlobBackend(fake);
   list = await backend2.listDrivers();
-  assert.strictEqual(list.length, 7, 'dobara seed nahi');
+  assert.strictEqual(list.length, 8, 'dobara seed nahi');
 
   /* Add naya driver */
   let result = await backend.insertDriver({
@@ -222,7 +223,7 @@ function makeFakeBlobClient() {
   assert.strictEqual(result.duplicate, false);
   assert.ok(result.driver.id);
   list = await backend.listDrivers();
-  assert.strictEqual(list.length, 8, 'naya driver list me turant dikha');
+  assert.strictEqual(list.length, 9, 'naya driver list me turant dikha');
 
   /* Duplicate: wahi number (+91 format) save nahi hota */
   result = await backend.insertDriver({
@@ -237,7 +238,7 @@ function makeFakeBlobClient() {
   assert.strictEqual(result.duplicate, true);
   assert.strictEqual(result.existingName, 'Mishra ji');
   list = await backend.listDrivers();
-  assert.strictEqual(list.length, 8, 'duplicate save nahi hua');
+  assert.strictEqual(list.length, 9, 'duplicate save nahi hua');
 
   /* Edit: car badlo, apna number rakho — chalega */
   const mahendra = list.find(d => d.name === 'Mahendra');
@@ -255,7 +256,7 @@ function makeFakeBlobClient() {
   updated = await backend.updateDriver(mahendra.id, { active: false });
   assert.strictEqual(updated.active, false);
   list = await backend.listDrivers();
-  assert.strictEqual(list.length, 8, 'record delete nahi hua');
+  assert.strictEqual(list.length, 9, 'record delete nahi hua');
   assert.ok(!L.activeDrivers(list).some(d => d.name === 'Mahendra'),
     'inactive driver assign list me nahi');
   assert.ok(!L.driverAvailability(list, [], { date: '2026-12-12', time: '20:30' })
@@ -286,7 +287,7 @@ function makeFakeBlobClient() {
 
     let r = await req('GET');
     assert.strictEqual(r.status, 200);
-    assert.strictEqual(r.data.drivers.length, 7, 'API par 7 seed driver');
+    assert.strictEqual(r.data.drivers.length, 8, 'API par 8 seed driver');
     assert.strictEqual(r.data.drivers[0].name, 'Deepak', 'naam ke order me');
 
     r = await req('POST', { driver: { name: 'Ramesh', contact: '9000000021', car: '7777 Innova' } });
@@ -310,7 +311,7 @@ function makeFakeBlobClient() {
     assert.strictEqual(r.data.driver.active, false);
 
     r = await req('GET');
-    assert.strictEqual(r.data.drivers.length, 8,
+    assert.strictEqual(r.data.drivers.length, 9,
       'deactivate ke baad bhi record list me hai');
 
     r = await req('DELETE');

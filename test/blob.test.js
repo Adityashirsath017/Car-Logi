@@ -58,9 +58,16 @@ function makeFakeBlobClient(delayMs) {
   const fake = makeFakeBlobClient();
   const backend = db.createBlobBackend(fake);
 
-  /* Seed: khaali store par 4 seed trips, time order me */
+  /* Trip seed BAND hai: khaali store par zero trips, purani seed
+   * trips khud nahi aati. Test ke liye wahi 4 trips haath se daalo. */
   let trips = await backend.list();
-  assert.strictEqual(trips.length, 4, 'khaali store par 4 seed trips');
+  assert.strictEqual(trips.length, 0, 'khaali store par zero trips, seed band hai');
+  assert.strictEqual(fake.store.size, 0, 'seed blob nahi bani');
+  const seedInsert = await backend.insertMany(db.SEED_TRIPS);
+  assert.strictEqual(seedInsert.trips.length, 4, 'test trips insert hue');
+  const magrajId = seedInsert.trips.find(t => t.guest_name === 'Magraj ji').id;
+  trips = await backend.list();
+  assert.strictEqual(trips.length, 4, 'insert ke baad 4 trips, time order me');
   assert.deepStrictEqual(trips.map(t => t.guest_name),
     ['Magraj ji', 'Pushpak ji', 'Gaurav + 4', 'Shripal']);
   assert.deepStrictEqual(trips.map(t => t.date + ' ' + t.time),
@@ -71,7 +78,7 @@ function makeFakeBlobClient(delayMs) {
   assert.strictEqual(trips[2].adults, 5);
   assert.ok(trips.every(t => t.driver === '' && t.car === '' &&
     t.driver_contact === ''),
-    'seed me driver/car/contact invent nahi hona chahiye');
+    'trips me driver/car/contact invent nahi hona chahiye');
   assert.ok(trips.every(t => t.status === 'not_assigned'));
   /* Har trip apni private blob hai, sahi options ke saath */
   assert.strictEqual(fake.store.size, 4);
@@ -81,17 +88,17 @@ function makeFakeBlobClient(delayMs) {
     assert.strictEqual(entry.options.addRandomSuffix, false);
     assert.strictEqual(entry.options.allowOverwrite, false);
   }
-  /* Seed wali list ek hi list call me ho gayi, blob reads ki zaroorat
-   * hi nahi padi (seed rows cache ho gayi). */
-  assert.strictEqual(fake.calls.list.length, 1, 'seed list ek hi baar');
-  assert.strictEqual(fake.calls.get.length, 0, 'seed par blob read nahi');
+  /* Khaali list + insert + list: ek hi list call, blob reads nahi
+   * (insert cache update karta hai). */
+  assert.strictEqual(fake.calls.list.length, 1, 'list call ek hi baar');
+  assert.strictEqual(fake.calls.get.length, 0, 'cache se jawab, blob read nahi');
 
   /* Dusra backend instance (naya server) dobara seed nahi karta.
    * Uska fresh read pagination (page size 2, 4 blobs) aur private
    * reads (access private + useCache false) dono use karta hai. */
   const backend2 = db.createBlobBackend(fake);
   trips = await backend2.list();
-  assert.strictEqual(trips.length, 4, 'dobara seed nahi hona chahiye');
+  assert.strictEqual(trips.length, 4, 'dusra instance wahi 4 trips padhta hai');
   assert.strictEqual(fake.store.size, 4);
   assert.ok(fake.calls.list.length > 2, 'cursor pagination use hona chahiye');
   assert.ok(fake.calls.get.length > 0);
@@ -119,7 +126,7 @@ function makeFakeBlobClient(delayMs) {
     'driver_contact save hua');
   assert.strictEqual(inserted[0].car, 'MH47 BY 8541 Desire');
   const newId = inserted[0].id;
-  assert.ok(newId && !String(newId).startsWith('seed-'), 'naya unique id');
+  assert.ok(newId && newId !== magrajId, 'naya unique id');
   assert.ok(fake.store.has('trips/' + newId + '.json'), 'apni blob bani');
   trips = await backend.list('2026-12-12');
   assert.strictEqual(trips.length, 4);
@@ -179,9 +186,9 @@ function makeFakeBlobClient(delayMs) {
   assert.strictEqual(bulk.trips[0].guest_name, 'Naya Guest');
   assert.strictEqual(bulk.duplicateCount, 2,
     'same number ki dono copies duplicate, date/time alag ho tab bhi');
-  assert.strictEqual(bulk.duplicates[0].existingId, 'seed-1');
+  assert.strictEqual(bulk.duplicates[0].existingId, magrajId);
   assert.strictEqual(bulk.duplicates[0].existingName, 'Magraj ji');
-  assert.strictEqual(bulk.duplicates[1].existingId, 'seed-1');
+  assert.strictEqual(bulk.duplicates[1].existingId, magrajId);
   assert.strictEqual(fake.store.size, sizeBefore + 1, 'duplicate ki blob nahi bani');
 
   /* 3 alag guest, same time/train/route, ek hi car/driver: teeno save */
@@ -276,6 +283,9 @@ function makeFakeBlobClient(delayMs) {
   const fakeC = makeFakeBlobClient();
   const backendC = db.createBlobBackend(fakeC);
   trips = await backendC.list();
+  assert.strictEqual(trips.length, 0, 'cache test bhi zero trips se shuru');
+  await backendC.insertMany(db.SEED_TRIPS);
+  trips = await backendC.list();
   assert.strictEqual(trips.length, 4);
   const listCallsAfterSeed = fakeC.calls.list.length;
   const getCallsAfterSeed = fakeC.calls.get.length;
@@ -327,7 +337,7 @@ function makeFakeBlobClient(delayMs) {
   const fakeT = makeFakeBlobClient();
   const backendT = db.createBlobBackend(fakeT, { cacheTtlMs: 30 });
   trips = await backendT.list();
-  assert.strictEqual(trips.length, 4);
+  assert.strictEqual(trips.length, 0, 'TTL test zero trips se shuru');
   const otherInstance = db.createBlobBackend(fakeT);
   await otherInstance.insertMany([{
     guest_name: 'Dusra Instance Guest', contact: '9400000002', adults: 1,
@@ -336,18 +346,18 @@ function makeFakeBlobClient(delayMs) {
     status: 'not_assigned', notes: ''
   }]);
   trips = await backendT.list();
-  assert.strictEqual(trips.length, 4,
+  assert.strictEqual(trips.length, 0,
     'TTL ke andar dusre instance ka write abhi nahi dikha (cache)');
   await new Promise(r => setTimeout(r, 50));
   trips = await backendT.list();
-  assert.strictEqual(trips.length, 5,
+  assert.strictEqual(trips.length, 1,
     'TTL ke baad fresh read se dusre instance ki trip dikhi');
 
   /* Parallel reads: har blob read par 60ms latency ho to bhi 4 trips
    * ki list sequential (4 x 60 = 240ms+) se kahin tez aani chahiye. */
   const fakeP = makeFakeBlobClient(60);
   const seeder = db.createBlobBackend(fakeP);
-  await seeder.list(); /* seed likh do */
+  await seeder.insertMany(db.SEED_TRIPS); /* test trips likh do */
   const reader = db.createBlobBackend(fakeP);
   const started = Date.now();
   trips = await reader.list();
@@ -364,5 +374,5 @@ function makeFakeBlobClient(delayMs) {
     assert.ok(!/delete|remove/i.test(key), 'db exports me delete nahi: ' + key);
   }
 
-  console.log('blob.test.js PASS — seed/add/dedupe/status/list sorted/update merge sahi, delete band hai');
+  console.log('blob.test.js PASS — no-seed/add/dedupe/status/list sorted/update merge/cache sahi, delete band hai');
 })().catch(err => { console.error(err); process.exit(1); });

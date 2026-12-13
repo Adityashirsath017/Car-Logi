@@ -1701,9 +1701,10 @@ $('exportPdfBtn').onclick = async function () {
 };
 
 /* ---------- Live tick + auto-refresh ----------
- * Har second ghadi aur countdown; har 30 second urgency dobara aur
- * server se taazi list, taaki dusro ki add ki trips bina reload dikhein
- * aur list hamesha time ke hisaab se sorted rahe. */
+ * Har second ghadi aur countdown; har 60 second server se taazi list,
+ * taaki dusro ki add ki trips bina reload dikhein aur list hamesha
+ * time ke hisaab se sorted rahe. (Pehle 30s tha; database load kam
+ * karne ke liye 60s kiya, manual refresh button waise hi hai.) */
 updateNotifyBtn();
 updateLive(new Date());
 setInterval(function () {
@@ -1718,7 +1719,7 @@ setInterval(function () {
    * taaki optimistic card beech me na hile. */
   if (savingOps > 0) return;
   load(true, true).then(function () { checkNotifications(new Date()); });
-}, 30000);
+}, 60000);
 
 load().then(function () { checkNotifications(new Date()); }).catch(function (err) {
   $('list').innerHTML = '<div class="empty">Data load nahi hua: ' +
